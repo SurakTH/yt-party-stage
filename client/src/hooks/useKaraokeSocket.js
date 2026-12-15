@@ -23,6 +23,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     videoId: '',
     currentTime: 0,
     duration: 0,
+    isLiveStream: false,
   });
   const [seekCommand, setSeekCommand] = useState(null);
 
@@ -100,6 +101,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
           videoId: progress.videoId || '',
           currentTime: Number(progress.currentTime) || 0,
           duration: Number(progress.duration) || 0,
+          isLiveStream: Boolean(progress.isLiveStream),
         });
       }
     });
@@ -294,9 +296,17 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     socketRef.current?.emit('tv:toggle-qr');
   }, []);
 
-  const emitTvProgress = useCallback((videoId, currentTime, duration) => {
-    socketRef.current?.emit('tv:progress', { videoId, currentTime, duration });
-  }, []);
+  const emitTvProgress = useCallback(
+    (videoId, currentTime, duration, isLiveStream = false) => {
+      socketRef.current?.emit('tv:progress', {
+        videoId,
+        currentTime,
+        duration,
+        isLiveStream: Boolean(isLiveStream),
+      });
+    },
+    []
+  );
 
   const clearTestCountdownEvent = useCallback(() => {
     setTestCountdownEvent(null);

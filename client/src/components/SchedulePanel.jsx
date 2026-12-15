@@ -9,6 +9,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { isSlotPassedInPartyDay, sortSlotsByPartyTime } from '../utils/partyTime.js';
 
@@ -246,14 +247,42 @@ export function SchedulePanel({
         </button>
       </div>
 
-      {/* Add / Edit Activity Form */}
+      {/* Add / Edit Activity Modal / Bottom Sheet */}
       {editingSlot && (
-        <form onSubmit={handleSaveSlot} className="surface-panel" style={{ padding: 16 }}>
-          <h3 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 14px' }}>
-            {slots.some((s) => s.id === editingSlot.id)
-              ? 'แก้ไขกิจกรรม'
-              : 'เพิ่มกิจกรรมใหม่'}
-          </h3>
+        <div
+          className="schedule-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ตั้งค่ากิจกรรม"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setEditingSlot(null);
+              setUrlPreview(null);
+            }
+          }}
+        >
+          <form onSubmit={handleSaveSlot} className="schedule-modal-sheet">
+            <div className="schedule-modal-header">
+              <h3 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: 0 }}>
+                {slots.some((s) => s.id === editingSlot.id)
+                  ? 'แก้ไขกิจกรรม'
+                  : 'เพิ่มกิจกรรมใหม่'}
+              </h3>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ width: 36, height: 36 }}
+                aria-label="ปิดหน้าต่าง"
+                onClick={() => {
+                  setEditingSlot(null);
+                  setUrlPreview(null);
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="schedule-modal-body">
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
             <div>
@@ -517,23 +546,25 @@ export function SchedulePanel({
               )}
             </div>
           </details>
+            </div>
 
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button type="submit" className="btn-primary">
-              บันทึก
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                setEditingSlot(null);
-                setUrlPreview(null);
-              }}
-            >
-              ยกเลิก
-            </button>
-          </div>
-        </form>
+            <div className="schedule-modal-footer">
+              <button type="submit" className="btn-primary" style={{ flex: 1 }}>
+                บันทึก
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setEditingSlot(null);
+                  setUrlPreview(null);
+                }}
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Activity Timeline Cards */}

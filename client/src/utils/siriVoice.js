@@ -2,6 +2,8 @@ let sharedAudioCtx = null;
 let cachedVoices = [];
 let activeUtterance = null;
 
+const THAI_COMBINING_RE = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/;
+
 if (typeof window !== 'undefined' && window.speechSynthesis) {
   const refreshVoices = () => {
     try {
@@ -78,6 +80,81 @@ export function pickThaiVoice() {
   return voices.find((v) => /^th/i.test(v.lang)) || null;
 }
 
+/**
+ * Strips emojis, URLs, and punctuation that can cause Chrome/macOS speechSynthesis to silently drop utterances.
+ */
+export function sanitizeSpeechText(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\p{Extended_Pictographic}/gu, ' ')
+    .replace(/[\uFE0F\u200D]/g, '')
+    .replace(/&/g, ' และ ')
+    .replace(/[•·|—–/\\]+/g, ', ')
+    .replace(/[\[\]{}()<>#*~_"]+/g, ' ')
+    .replace(/\s*,\s*(,\s*)+/g, ', ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[,.\s]+|[,.\s]+$/g, '')
+    .trim();
+}
+
+function splitLongClause(clause, maxLen) {
+  const out = [];
+  let rest = clause.trim();
+  while (rest.length > maxLen) {
+    let cut = rest.lastIndexOf(' ', maxLen);
+    if (cut < Math.floor(maxLen * 0.35)) {
+      cut = maxLen;
+      while (cut > 1 && THAI_COMBINING_RE.test(rest[cut])) {
+        cut -= 1;
+      }
+    }
+    const piece = rest.slice(0, cut).trim();
+    if (piece) out.push(piece);
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+/**
+ * Splits long speech text into <= maxLen chunks without ever breaking Thai combining marks.
+ */
+export function splitSpeechChunks(raw, maxLen = 85) {
+  const cleaned = sanitizeSpeechText(raw);
+  if (!cleaned) return [];
+  if (cleaned.length <= maxLen) return [cleaned];
+
+  const rawClauses = cleaned
+    .split(/(?:\n+|[,;.!?]+\s*)/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const atomicClauses = [];
+  for (const clause of rawClauses) {
+    if (clause.length <= maxLen) {
+      atomicClauses.push(clause);
+    } else {
+      atomicClauses.push(...splitLongClause(clause, maxLen));
+    }
+  }
+
+  const merged = [];
+  let current = '';
+  for (const part of atomicClauses) {
+    if (!current) {
+      current = part;
+    } else if (`${current}, ${part}`.length <= maxLen) {
+      current = `${current}, ${part}`;
+    } else {
+      merged.push(current);
+      current = part;
+    }
+  }
+  if (current) merged.push(current);
+  return merged;
+}
+
 export function speakThai(
   text,
   {
@@ -89,7 +166,8 @@ export function speakThai(
     maxWaitMs = 20000,
   } = {}
 ) {
-  if (!text) {
+  const chunks = splitSpeechChunks(text, 85);
+  if (chunks.length === 0) {
     onEnd?.();
     return () => {};
   }
@@ -102,20 +180,24 @@ export function speakThai(
   }
 
   let finished = false;
-  let started = false;
+  let notifiedStart = false;
   let speakDelayTimer = null;
-  let startWatchdog = null;
+  let chunkWatchdog = null;
   let safetyTimer = null;
 
-  const clearAllTimers = () => {
+  const clearChunkTimers = () => {
     if (speakDelayTimer) {
       clearTimeout(speakDelayTimer);
       speakDelayTimer = null;
     }
-    if (startWatchdog) {
-      clearTimeout(startWatchdog);
-      startWatchdog = null;
+    if (chunkWatchdog) {
+      clearTimeout(chunkWatchdog);
+      chunkWatchdog = null;
     }
+  };
+
+  const clearAllTimers = () => {
+    clearChunkTimers();
     if (safetyTimer) {
       clearTimeout(safetyTimer);
       safetyTimer = null;
@@ -130,49 +212,100 @@ export function speakThai(
     onEnd?.();
   };
 
-  const startSpeaking = () => {
+  const notifyStartOnce = () => {
+    if (!notifiedStart) {
+      notifiedStart = true;
+      onStart?.();
+    }
+  };
+
+  const speakChunk = (index, retriedDefaultVoice = false) => {
     if (finished) return;
+    if (index >= chunks.length) {
+      finish();
+      return;
+    }
+
+    let chunkStarted = false;
     try {
-      const utter = new SpeechSynthesisUtterance(text);
+      const utter = new SpeechSynthesisUtterance(chunks[index]);
       utter.lang = 'th-TH';
       utter.rate = rate;
       utter.pitch = 1.02;
 
-      const voice = pickThaiVoice();
-      if (voice) utter.voice = voice;
+      if (!retriedDefaultVoice) {
+        const voice = pickThaiVoice();
+        if (voice) utter.voice = voice;
+      }
 
       // Hold module-level reference so Chrome GC never drops onend
       activeUtterance = utter;
 
       utter.onstart = () => {
-        started = true;
-        if (startWatchdog) {
-          clearTimeout(startWatchdog);
-          startWatchdog = null;
+        chunkStarted = true;
+        if (chunkWatchdog) {
+          clearTimeout(chunkWatchdog);
+          chunkWatchdog = null;
         }
-        onStart?.();
+        notifyStartOnce();
       };
-      utter.onend = finish;
-      utter.onerror = finish;
 
-      // If browser silently blocks TTS or fails to start within 2.5s, fall back cleanly
-      startWatchdog = setTimeout(() => {
-        if (!started && !finished) {
-          setTimeout(finish, 2800);
+      utter.onend = () => {
+        if (chunkWatchdog) {
+          clearTimeout(chunkWatchdog);
+          chunkWatchdog = null;
         }
-      }, 2500);
+        if (!finished) {
+          speakChunk(index + 1, false);
+        }
+      };
 
-      safetyTimer = setTimeout(finish, maxWaitMs);
+      utter.onerror = () => {
+        if (chunkWatchdog) {
+          clearTimeout(chunkWatchdog);
+          chunkWatchdog = null;
+        }
+        if (finished) return;
+        if (!retriedDefaultVoice) {
+          speakChunk(index, true);
+        } else {
+          speakChunk(index + 1, false);
+        }
+      };
 
-      onStart?.();
+      chunkWatchdog = setTimeout(() => {
+        if (chunkStarted || finished) return;
+        if (!retriedDefaultVoice) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch {
+            // ignore
+          }
+          speakDelayTimer = setTimeout(() => speakChunk(index, true), 65);
+        } else if (index === 0) {
+          // Browser silently blocked TTS completely: keep pop-up readable briefly, then close
+          speakDelayTimer = setTimeout(finish, 2500);
+        } else {
+          speakChunk(index + 1, false);
+        }
+      }, 3500);
+
+      notifyStartOnce();
       window.speechSynthesis.resume?.();
       window.speechSynthesis.speak(utter);
     } catch {
-      finish();
+      if (!retriedDefaultVoice) {
+        speakChunk(index, true);
+      } else {
+        speakChunk(index + 1, false);
+      }
     }
   };
 
   try {
+    const effectiveMaxWait = Math.max(maxWaitMs, chunks.length * 10000);
+    safetyTimer = setTimeout(finish, effectiveMaxWait);
+
     const needDelay =
       cancelPrev &&
       (window.speechSynthesis.speaking || window.speechSynthesis.pending);
@@ -180,9 +313,9 @@ export function speakThai(
       window.speechSynthesis.cancel();
     }
     if (needDelay) {
-      speakDelayTimer = setTimeout(startSpeaking, 65);
+      speakDelayTimer = setTimeout(() => speakChunk(0, false), 65);
     } else {
-      startSpeaking();
+      speakChunk(0, false);
     }
   } catch {
     finish();

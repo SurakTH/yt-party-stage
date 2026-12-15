@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" font-family="Prompt, 'IBM Plex Sans Thai', 'Noto Sans Thai', sans-serif">
+  <defs>
+    <linearGradient id="mobBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#060916"/>
+      <stop offset="100%" stop-color="#0E152E"/>
+    </linearGradient>
+    <linearGradient id="goldM" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE6A6"/>
+      <stop offset="100%" stop-color="#F6D27E"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="680" rx="18" fill="#050711"/>
+
+  <!-- PHONE 1: Search & Pre-Queue -->
+  <g transform="translate(38, 22)">
+    <rect width="346" height="636" rx="34" fill="url(#mobBg)" stroke="#F6D27E" stroke-opacity="0.35" stroke-width="2"/>
+    <text x="20" y="42" fill="#FAF6EE" font-size="16" font-weight="700">Happy New Year 2027</text>
+    <text x="20" y="62" fill="#A5B1CC" font-size="12">คาราโอเกะเดือด • เหลือ 01:41:06</text>
+    <rect x="236" y="26" width="58" height="28" rx="10" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.15"/>
+    <text x="265" y="44" text-anchor="middle" fill="#FAF6EE" font-size="12">👤 พีท</text>
+    <rect x="300" y="26" width="28" height="28" rx="10" fill="#172042" stroke="#34D399" stroke-opacity="0.5"/>
+    <text x="314" y="44" text-anchor="middle" fill="#34D399" font-size="12">🔓</text>
+
+    <!-- Activity Strip -->
+    <text x="20" y="92" fill="#A5B1CC" font-size="11">เลือกช่วงกิจกรรม (จองเพลงล่วงหน้าได้):</text>
+    <rect x="20" y="102" width="176" height="32" rx="16" fill="#F6D27E" fill-opacity="0.2" stroke="#F6D27E"/>
+    <text x="32" y="122" fill="#FDE6A6" font-size="12" font-weight="600">ตอนนี้ • คาราโอเกะเดือด 2</text>
+    <rect x="202" y="102" width="126" height="32" rx="16" fill="#141C3A" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="212" y="122" fill="#A5B1CC" font-size="12">00:15 Afterparty 1</text>
+
+    <!-- Search Input + Clean Toolbar -->
+    <rect x="20" y="150" width="234" height="42" rx="12" fill="#060916" stroke="#FFFFFF" stroke-opacity="0.15"/>
+    <text x="34" y="176" fill="#A5B1CC" font-size="12">พิมพ์ชื่อเพลง / MV หรือวางลิงก์...</text>
+    <rect x="260" y="150" width="66" height="42" rx="12" fill="url(#goldM)"/>
+    <text x="293" y="176" text-anchor="middle" fill="#0B0F1D" font-size="13" font-weight="700">ค้นหา</text>
+
+    <rect x="20" y="204" width="200" height="34" rx="10" fill="#0A0F24" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <rect x="24" y="208" width="106" height="26" rx="8" fill="url(#goldM)"/>
+    <text x="77" y="225" text-anchor="middle" fill="#0B0F1D" font-size="11" font-weight="700">ทั้งหมด (MV/เพลง)</text>
+    <text x="174" y="225" text-anchor="middle" fill="#A5B1CC" font-size="11">+ คาราโอเกะ</text>
+
+    <rect x="228" y="204" width="98" height="34" rx="10" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="277" y="225" text-anchor="middle" fill="#FAF6EE" font-size="11">💬 ฝากสิริพูด</text>
+
+    <!-- Search Results -->
+    <rect x="20" y="254" width="306" height="78" rx="14" fill="#121A36" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <rect x="30" y="266" width="76" height="52" rx="8" fill="#1F2C5C"/>
+    <text x="116" y="286" fill="#FAF6EE" font-size="13" font-weight="600">คุกกี้เสี่ยงทาย — BNK48</text>
+    <text x="116" y="306" fill="#A5B1CC" font-size="11">BNK48 • 4:42</text>
+    <rect x="258" y="274" width="56" height="36" rx="10" fill="url(#goldM)"/>
+    <text x="286" y="297" text-anchor="middle" fill="#0B0F1D" font-size="12" font-weight="700">+ เพิ่ม</text>
+
+    <rect x="20" y="344" width="306" height="78" rx="14" fill="#121A36" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <rect x="30" y="356" width="76" height="52" rx="8" fill="#1F2C5C"/>
+    <text x="116" y="376" fill="#FAF6EE" font-size="13" font-weight="600">ทรงอย่างแบด — Paper Planes</text>
+    <text x="116" y="396" fill="#A5B1CC" font-size="11">genierock • 3:58</text>
+    <rect x="258" y="364" width="56" height="36" rx="10" fill="url(#goldM)"/>
+    <text x="286" y="387" text-anchor="middle" fill="#0B0F1D" font-size="12" font-weight="700">+ เพิ่ม</text>
+
+    <!-- Mini Player + Bottom Nav -->
+    <rect x="20" y="514" width="306" height="50" rx="14" fill="#121A36" stroke="#F6D27E" stroke-opacity="0.3"/>
+    <text x="34" y="536" fill="#FAF6EE" font-size="12" font-weight="600">♪ คุกกี้เสี่ยงทาย — BNK48</text>
+    <text x="34" y="553" fill="#F6D27E" font-size="10">กำลังเล่น • ขอโดย: พีท</text>
+    <rect x="0" y="578" width="346" height="58" rx="22" fill="#090D1E"/>
+    <text x="58" y="612" text-anchor="middle" fill="#FDE6A6" font-size="12" font-weight="700">🔍 เลือกเพลง</text>
+    <text x="173" y="612" text-anchor="middle" fill="#A5B1CC" font-size="12">☰ คิว (2)</text>
+    <text x="288" y="612" text-anchor="middle" fill="#A5B1CC" font-size="12">🎛 คุมงาน Host</text>
+  </g>
+
+  <!-- PHONE 2: Queue & 4-Way Guest Reorder -->
+  <g transform="translate(427, 22)">
+    <rect width="346" height="636" rx="34" fill="url(#mobBg)" stroke="#F6D27E" stroke-opacity="0.35" stroke-width="2"/>
+    <text x="20" y="42" fill="#FAF6EE" font-size="16" font-weight="700">คิว &amp; กิจกรรม</text>
+    <rect x="20" y="64" width="176" height="32" rx="16" fill="#F6D27E" fill-opacity="0.2" stroke="#F6D27E"/>
+    <text x="32" y="84" fill="#FDE6A6" font-size="12" font-weight="600">ตอนนี้ • คาราโอเกะเดือด 2</text>
+    <rect x="202" y="64" width="126" height="32" rx="16" fill="#141C3A" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="212" y="84" fill="#A5B1CC" font-size="12">00:15 Afterparty 1</text>
+
+    <!-- Queue Card -->
+    <rect x="20" y="112" width="306" height="270" rx="16" fill="#121A36" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="36" y="140" fill="#FAF6EE" font-size="15" font-weight="700">คิว: คาราโอเกะเดือด (2)</text>
+
+    <text x="36" y="172" fill="#F6D27E" font-size="14" font-weight="700">1</text>
+    <text x="58" y="172" fill="#FAF6EE" font-size="13" font-weight="600">ทรงอย่างแบด — Paper Planes</text>
+    <text x="58" y="190" fill="#A5B1CC" font-size="11">มิ้นท์ • 3:58</text>
+    <text x="58" y="206" fill="#F6D27E" font-size="11">ฝากสิริ: "ร้องดัง ๆ เลยนะทุกคน!"</text>
+    <g transform="translate(36, 218)">
+      <rect x="0" y="0" width="64" height="30" rx="8" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.12"/><text x="32" y="19" text-anchor="middle" fill="#A5B1CC" font-size="11">ลัดคิว</text>
+      <rect x="70" y="0" width="64" height="30" rx="8" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.12"/><text x="102" y="19" text-anchor="middle" fill="#A5B1CC" font-size="11">↑ ขึ้น</text>
+      <rect x="140" y="0" width="64" height="30" rx="8" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.12"/><text x="172" y="19" text-anchor="middle" fill="#FAF6EE" font-size="11">↓ ลง</text>
+      <rect x="210" y="0" width="64" height="30" rx="8" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.12"/><text x="242" y="19" text-anchor="middle" fill="#FAF6EE" font-size="11">ท้ายคิว</text>
+    </g>
+
+    <line x1="36" y1="262" x2="310" y2="262" stroke="#FFFFFF" stroke-opacity="0.1"/>
+    <text x="36" y="288" fill="#F6D27E" font-size="14" font-weight="700">2</text>
+    <text x="58" y="288" fill="#FAF6EE" font-size="13" font-weight="600">โต๊ะริม (melt) — NONT TANONT</text>
+    <text x="58" y="306" fill="#A5B1CC" font-size="11">ไม่ระบุตัวตน • 4:15</text>
+    <g transform="translate(36, 322)">
+      <rect x="0" y="0" width="64" height="30" rx="8" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.12"/><text x="32" y="19" text-anchor="middle" fill="#FAF6EE" font-size="11">ลัดคิว</text>
+      <rect x="70" y="0" width="64" height="30" rx="8" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.12"/><text x="102" y="19" text-anchor="middle" fill="#FAF6EE" font-size="11">↑ ขึ้น</text>
+      <rect x="140" y="0" width="64" height="30" rx="8" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.12"/><text x="172" y="19" text-anchor="middle" fill="#A5B1CC" font-size="11">↓ ลง</text>
+      <rect x="210" y="0" width="64" height="30" rx="8" fill="#172042" stroke="#FFFFFF" stroke-opacity="0.12"/><text x="242" y="19" text-anchor="middle" fill="#A5B1CC" font-size="11">ท้ายคิว</text>
+    </g>
+
+    <!-- Collapsible Schedule -->
+    <rect x="20" y="396" width="306" height="46" rx="14" fill="#121A36" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="36" y="424" fill="#FAF6EE" font-size="13" font-weight="700">ตารางกิจกรรมคืนนี้ (4)</text>
+    <text x="256" y="424" fill="#F6D27E" font-size="12">แตะเพื่อดู</text>
+
+    <rect x="0" y="578" width="346" height="58" rx="22" fill="#090D1E"/>
+    <text x="58" y="612" text-anchor="middle" fill="#A5B1CC" font-size="12">🔍 เลือกเพลง</text>
+    <text x="173" y="612" text-anchor="middle" fill="#FDE6A6" font-size="12" font-weight="700">☰ คิว (2)</text>
+    <text x="288" y="612" text-anchor="middle" fill="#A5B1CC" font-size="12">🎛 คุมงาน Host</text>
+  </g>
+
+  <!-- PHONE 3: Host Tab with 3 Sub-Tabs & Seek Controls -->
+  <g transform="translate(816, 22)">
+    <rect width="346" height="636" rx="34" fill="url(#mobBg)" stroke="#F6D27E" stroke-opacity="0.35" stroke-width="2"/>
+    <text x="20" y="42" fill="#FAF6EE" font-size="16" font-weight="700">คุมงาน Host</text>
+
+    <!-- 3 Sub-Tabs -->
+    <rect x="20" y="58" width="306" height="40" rx="12" fill="#0A0F24" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <rect x="24" y="62" width="98" height="32" rx="9" fill="url(#goldM)"/>
+    <text x="73" y="83" text-anchor="middle" fill="#0B0F1D" font-size="12" font-weight="700">รีโมตทีวี</text>
+    <text x="173" y="83" text-anchor="middle" fill="#A5B1CC" font-size="12">ตารางเวลา</text>
+    <text x="273" y="83" text-anchor="middle" fill="#A5B1CC" font-size="12">ตั้งค่า</text>
+
+    <!-- Controller Card -->
+    <rect x="20" y="114" width="306" height="440" rx="18" fill="#121A36" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="36" y="142" fill="#FAF6EE" font-size="15" font-weight="700">ควบคุมการเล่นบนจอทีวี</text>
+    <rect x="36" y="156" width="70" height="42" rx="8" fill="#1F2C5C"/>
+    <text x="116" y="174" fill="#FAF6EE" font-size="12" font-weight="600">คุกกี้เสี่ยงทาย — BNK48</text>
+    <text x="116" y="192" fill="#F6D27E" font-size="11">ขอโดย: พีท</text>
+
+    <rect x="36" y="212" width="88" height="38" rx="10" fill="url(#goldM)"/><text x="80" y="236" text-anchor="middle" fill="#0B0F1D" font-size="12" font-weight="700">⏸ หยุด</text>
+    <rect x="130" y="212" width="88" height="38" rx="10" fill="#1B254B"/><text x="174" y="236" text-anchor="middle" fill="#FAF6EE" font-size="12">⏭ ข้าม</text>
+    <rect x="224" y="212" width="86" height="38" rx="10" fill="#1B254B"/><text x="267" y="236" text-anchor="middle" fill="#FAF6EE" font-size="12">↺ ใหม่</text>
+
+    <text x="38" y="278" fill="#A5B1CC" font-size="12">🔊</text>
+    <rect x="64" y="271" width="206" height="6" rx="3" fill="#24305B"/>
+    <rect x="64" y="271" width="174" height="6" rx="3" fill="#F6D27E"/>
+    <text x="280" y="278" fill="#FAF6EE" font-size="12">85%</text>
+
+    <rect x="36" y="294" width="274" height="38" rx="10" fill="#1B254B" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <text x="173" y="318" text-anchor="middle" fill="#FAF6EE" font-size="12">📱 แสดง QR Code บนจอทีวี</text>
+
+    <line x1="36" y1="348" x2="310" y2="348" stroke="#FFFFFF" stroke-opacity="0.1"/>
+    <text x="36" y="370" fill="#A5B1CC" font-size="11">01:24</text>
+    <text x="278" y="370" fill="#A5B1CC" font-size="11">04:42</text>
+    <rect x="36" y="380" width="274" height="6" rx="3" fill="#24305B"/>
+    <rect x="36" y="380" width="90" height="6" rx="3" fill="#F6D27E"/>
+
+    <rect x="36" y="400" width="132" height="38" rx="10" fill="#1B254B"/><text x="102" y="424" text-anchor="middle" fill="#FAF6EE" font-size="12" font-weight="600">⏪ -10 วิ</text>
+    <rect x="178" y="400" width="132" height="38" rx="10" fill="#1B254B"/><text x="244" y="424" text-anchor="middle" fill="#FAF6EE" font-size="12" font-weight="600">+10 วิ ⏩</text>
+
+    <rect x="36" y="450" width="200" height="38" rx="10" fill="#060916" stroke="#FFFFFF" stroke-opacity="0.15"/>
+    <text x="48" y="474" fill="#A5B1CC" font-size="11">ข้ามไปนาที เช่น 15 หรือ 1:30</text>
+    <rect x="242" y="450" width="68" height="38" rx="10" fill="#1B254B" stroke="#F6D27E" stroke-opacity="0.4"/>
+    <text x="276" y="474" text-anchor="middle" fill="#FDE6A6" font-size="12" font-weight="700">ไปเลย</text>
+
+    <rect x="0" y="578" width="346" height="58" rx="22" fill="#090D1E"/>
+    <text x="58" y="612" text-anchor="middle" fill="#A5B1CC" font-size="12">🔍 เลือกเพลง</text>
+    <text x="173" y="612" text-anchor="middle" fill="#A5B1CC" font-size="12">☰ คิว (2)</text>
+    <text x="288" y="612" text-anchor="middle" fill="#FDE6A6" font-size="12" font-weight="700">🎛 คุมงาน Host</text>
+  </g>
+</svg>

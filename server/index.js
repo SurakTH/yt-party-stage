@@ -182,8 +182,23 @@ export function createKaraokeServer(options = {}) {
     };
   }
 
-  let lastPlayerProgress = { videoId: '', currentTime: 0, duration: 0 };
+  let lastPlayerProgress = {
+    videoId: '',
+    currentTime: 0,
+    duration: 0,
+    isLiveStream: false,
+  };
   let seekNonce = 0;
+
+  function getActiveVideoId() {
+    if (lastScheduleEval.effectiveMode === 'youtube_live') {
+      return lastScheduleEval.activeSlot?.youtubeVideoId || '';
+    }
+    if (lastScheduleEval.effectiveMode === 'karaoke') {
+      return store.state.nowPlaying?.videoId || '';
+    }
+    return '';
+  }
 
   function broadcastState() {
     io.emit('state:update', buildPublicState());
@@ -202,6 +217,7 @@ export function createKaraokeServer(options = {}) {
       videoId: next?.videoId || '',
       currentTime: 0,
       duration: 0,
+      isLiveStream: false,
     };
     io.emit('player:progress', lastPlayerProgress);
     store.save();
@@ -210,6 +226,18 @@ export function createKaraokeServer(options = {}) {
   function applyActivityQueueTransition(prevEval, nextEval) {
     const prevKey = getActiveQueueKey(prevEval);
     const nextKey = getActiveQueueKey(nextEval);
+
+    if (nextEval.effectiveMode === 'youtube_live') {
+      store.state.playerState.isPlaying = true;
+      lastPlayerProgress = {
+        videoId: nextEval.activeSlot?.youtubeVideoId || '',
+        currentTime: 0,
+        duration: 0,
+        isLiveStream: false,
+      };
+      io.emit('player:progress', lastPlayerProgress);
+      return;
+    }
 
     if (nextEval.effectiveMode !== 'karaoke') {
       store.state.playerState.isPlaying = false;
@@ -451,6 +479,7 @@ export function createKaraokeServer(options = {}) {
         videoId,
         currentTime: Math.floor(currentTime),
         duration: Math.floor(duration),
+        isLiveStream: Boolean(payload.isLiveStream),
       };
       io.emit('player:progress', lastPlayerProgress);
     });
@@ -679,7 +708,9 @@ export function createKaraokeServer(options = {}) {
 
       switch (payload.command) {
         case 'play':
-          if (!store.state.nowPlaying && getQueueList().length > 0) {
+          if (lastScheduleEval.effectiveMode === 'youtube_live') {
+            store.state.playerState.isPlaying = true;
+          } else if (!store.state.nowPlaying && getQueueList().length > 0) {
             promoteNextSong(true, getActiveQueueKey());
           } else {
             store.state.playerState.isPlaying = true;
@@ -691,21 +722,57 @@ export function createKaraokeServer(options = {}) {
         case 'skip':
           promoteNextSong(true, getActiveQueueKey());
           break;
-        case 'replay':
-          if (store.state.nowPlaying) {
+        case 'replay': {
+          const activeVid = getActiveVideoId();
+          if (activeVid) {
             store.state.playerState.isPlaying = true;
             store.state.playerState.playbackNonce += 1;
             lastPlayerProgress = {
-              videoId: store.state.nowPlaying.videoId,
+              videoId: activeVid,
               currentTime: 0,
-              duration: lastPlayerProgress.duration || 0,
+              duration:
+                lastPlayerProgress.videoId === activeVid
+                  ? lastPlayerProgress.duration
+                  : 0,
+              isLiveStream:
+                lastPlayerProgress.videoId === activeVid
+                  ? lastPlayerProgress.isLiveStream
+                  : false,
             };
             io.emit('player:progress', lastPlayerProgress);
           }
           break;
+        }
+        case 'seek-live': {
+          const activeVid = getActiveVideoId();
+          if (!activeVid) {
+            return ack?.({ ok: false, error: 'ไม่มีคลิปหรือไลฟ์สดที่กำลังเล่นอยู่' });
+          }
+          store.state.playerState.isPlaying = true;
+          seekNonce += 1;
+          io.emit('player:seek', {
+            nonce: seekNonce,
+            type: 'live',
+            value: 0,
+            videoId: activeVid,
+          });
+          store.save();
+          broadcastState();
+          return ack?.({ ok: true });
+        }
         case 'seek-relative': {
-          if (!store.state.nowPlaying) {
+          const activeVid = getActiveVideoId();
+          if (!activeVid) {
             return ack?.({ ok: false, error: 'ไม่มีคลิปที่กำลังเล่นอยู่' });
+          }
+          if (
+            lastPlayerProgress.videoId === activeVid &&
+            lastPlayerProgress.isLiveStream
+          ) {
+            return ack?.({
+              ok: false,
+              error: 'ไลฟ์สดไม่สามารถกรอเวลาได้ (ใช้ปุ่ม กลับไปจุดสด แทน)',
+            });
           }
           const delta = Number(payload.value);
           if (!Number.isFinite(delta)) {
@@ -717,13 +784,23 @@ export function createKaraokeServer(options = {}) {
             nonce: seekNonce,
             type: 'relative',
             value: clampedDelta,
-            videoId: store.state.nowPlaying.videoId,
+            videoId: activeVid,
           });
           return ack?.({ ok: true });
         }
         case 'seek-to': {
-          if (!store.state.nowPlaying) {
+          const activeVid = getActiveVideoId();
+          if (!activeVid) {
             return ack?.({ ok: false, error: 'ไม่มีคลิปที่กำลังเล่นอยู่' });
+          }
+          if (
+            lastPlayerProgress.videoId === activeVid &&
+            lastPlayerProgress.isLiveStream
+          ) {
+            return ack?.({
+              ok: false,
+              error: 'ไลฟ์สดไม่สามารถกรอเวลาได้ (ใช้ปุ่ม กลับไปจุดสด แทน)',
+            });
           }
           const target = Number(payload.value);
           if (!Number.isFinite(target) || target < 0) {
@@ -734,7 +811,7 @@ export function createKaraokeServer(options = {}) {
             nonce: seekNonce,
             type: 'absolute',
             value: Math.floor(target),
-            videoId: store.state.nowPlaying.videoId,
+            videoId: activeVid,
           });
           return ack?.({ ok: true });
         }

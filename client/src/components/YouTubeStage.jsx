@@ -251,30 +251,35 @@ export function YouTubeStage({
     }
   }, [volume, ducked]);
 
-  // Report currentTime/duration once per second when playing (only when second changes)
+  // Report currentTime/duration/isLiveStream once per second (only when changed)
   useEffect(() => {
-    if (isLive) return;
     const timer = setInterval(() => {
       const player = playerRef.current;
       if (!player || !readyRef.current || !currentVideoRef.current) return;
       try {
         const cur = Math.max(0, Math.floor(Number(player.getCurrentTime?.() || 0)));
         const dur = Math.max(0, Math.floor(Number(player.getDuration?.() || 0)));
+        const vData = player.getVideoData?.();
+        const isLiveStream =
+          Boolean(vData?.isLive) || (latestPropsRef.current.isLive && dur <= 0);
         const prev = lastSentProgressRef.current;
         if (
           prev.videoId !== currentVideoRef.current ||
           prev.sec !== cur ||
-          prev.dur !== dur
+          prev.dur !== dur ||
+          prev.isLiveStream !== isLiveStream
         ) {
           lastSentProgressRef.current = {
             videoId: currentVideoRef.current,
             sec: cur,
             dur,
+            isLiveStream,
           };
           latestPropsRef.current.onProgress?.({
             videoId: currentVideoRef.current,
             currentTime: cur,
             duration: dur,
+            isLiveStream,
           });
         }
       } catch {
@@ -282,13 +287,13 @@ export function YouTubeStage({
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [isLive]);
+  }, []);
 
-  // Handle Host seek commands (-10s/+10s or jump-to-minute) without reloading video
+  // Handle Host seek commands (-10s/+10s, jump-to-minute, or back-to-live) without reloading video
   useEffect(() => {
     if (!seekCommand || seekCommand.nonce === lastSeekNonceRef.current) return;
     const player = playerRef.current;
-    if (!player || !readyRef.current || latestPropsRef.current.isLive) return;
+    if (!player || !readyRef.current) return;
     if (
       seekCommand.videoId &&
       currentVideoRef.current &&
@@ -298,8 +303,24 @@ export function YouTubeStage({
     }
     lastSeekNonceRef.current = seekCommand.nonce;
     try {
-      const cur = Number(player.getCurrentTime?.() || 0);
       const dur = Number(player.getDuration?.() || 0);
+      const vData = player.getVideoData?.();
+      const isLiveStream =
+        Boolean(vData?.isLive) || (latestPropsRef.current.isLive && dur <= 0);
+
+      if (seekCommand.type === 'live') {
+        if (dur > 0) {
+          player.seekTo(dur, true);
+          player.playVideo();
+        } else {
+          player.loadVideoById(currentVideoRef.current);
+        }
+        return;
+      }
+
+      if (isLiveStream) return;
+
+      const cur = Number(player.getCurrentTime?.() || 0);
       const rawTarget =
         seekCommand.type === 'relative'
           ? cur + Number(seekCommand.value || 0)
@@ -315,11 +336,13 @@ export function YouTubeStage({
         videoId: currentVideoRef.current,
         sec: secInt,
         dur: durInt,
+        isLiveStream: false,
       };
       latestPropsRef.current.onProgress?.({
         videoId: currentVideoRef.current,
         currentTime: secInt,
         duration: durInt,
+        isLiveStream: false,
       });
     } catch {
       // ignore

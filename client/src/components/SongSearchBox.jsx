@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link2, Plus, Search } from 'lucide-react';
+import { Link2, MessageSquareText, Plus, Search } from 'lucide-react';
 
 function looksLikeYouTubeUrl(val) {
   const s = val.trim();
@@ -14,6 +14,7 @@ export function SongSearchBox({
 }) {
   const [query, setQuery] = useState('');
   const [siriMessage, setSiriMessage] = useState('');
+  const [showSiriInput, setShowSiriInput] = useState(false);
   const [karaokeOnly, setKaraokeOnly] = useState(false);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState([]);
@@ -111,31 +112,20 @@ export function SongSearchBox({
         </button>
       </form>
 
-      <input
-        className="field-input"
-        style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
-        placeholder="ฝากข้อความให้สิริพูดตอนขึ้นเพลง (เว้นว่างได้)"
-        value={siriMessage}
-        onChange={(e) => setSiriMessage(e.target.value)}
-        maxLength={200}
-        aria-label="ฝากข้อความให้สิริพูดตอนขึ้นเพลง"
-      />
-
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 8,
+          flexWrap: 'wrap',
         }}
       >
-        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
-          โหมดค้นหา:
-        </span>
         <div className="segmented" role="group" aria-label="ตัวกรองการค้นหา">
           <button
             type="button"
             className={`segmented-btn ${!karaokeOnly ? 'active-gold' : ''}`}
+            style={{ padding: '6px 11px' }}
             onClick={() => {
               setKaraokeOnly(false);
               if (query.trim() && !looksLikeYouTubeUrl(query)) {
@@ -148,6 +138,7 @@ export function SongSearchBox({
           <button
             type="button"
             className={`segmented-btn ${karaokeOnly ? 'active-gold' : ''}`}
+            style={{ padding: '6px 11px' }}
             onClick={() => {
               setKaraokeOnly(true);
               if (query.trim() && !looksLikeYouTubeUrl(query)) {
@@ -158,7 +149,29 @@ export function SongSearchBox({
             + คาราโอเกะ
           </button>
         </div>
+
+        <button
+          type="button"
+          className={showSiriInput || siriMessage.trim() ? 'btn-primary' : 'btn-secondary'}
+          style={{ minHeight: 36, padding: '6px 11px', fontSize: 'var(--text-sm)' }}
+          onClick={() => setShowSiriInput((v) => !v)}
+        >
+          <MessageSquareText size={15} />
+          {siriMessage.trim() ? 'มีข้อความสิริ' : 'ฝากสิริพูด'}
+        </button>
       </div>
+
+      {(showSiriInput || siriMessage.trim()) && (
+        <input
+          className="field-input"
+          style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+          placeholder="ฝากข้อความให้สิริพูดตอนขึ้นเพลง (เว้นว่างได้)"
+          value={siriMessage}
+          onChange={(e) => setSiriMessage(e.target.value)}
+          maxLength={200}
+          aria-label="ฝากข้อความให้สิริพูดตอนขึ้นเพลง"
+        />
+      )}
 
       {searching && (
         <p style={{ color: 'var(--text-mist)', textAlign: 'center', margin: '8px 0' }}>

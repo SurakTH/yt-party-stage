@@ -70,6 +70,7 @@ export function RemotePage({ defaultTab = 'search' }) {
   } = useKaraokeSocket({ isTv: false });
 
   const [tab, setTab] = useState(defaultTab);
+  const [hostSubTab, setHostSubTab] = useState('player');
   const [selectedQueueKey, setSelectedQueueKey] = useState('freeplay');
   const prevActiveKeyRef = useRef(null);
   const [showWelcomeName, setShowWelcomeName] = useState(
@@ -86,6 +87,27 @@ export function RemotePage({ defaultTab = 'search' }) {
   const selectedQueue = queues[selectedQueueKey] || [];
   const nowPlaying = state?.nowPlaying || null;
   const activeSlot = scheduleState?.activeSlot || null;
+  const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
+  const activeControlMedia =
+    effectiveMode === 'youtube_live' && activeSlot?.youtubeVideoId
+      ? {
+          id: activeSlot.id,
+          videoId: activeSlot.youtubeVideoId,
+          title: activeSlot.title,
+          subtitle: 'ไลฟ์สด / คลิปจากลิงก์',
+          thumbnail: `https://i.ytimg.com/vi/${activeSlot.youtubeVideoId}/hqdefault.jpg`,
+          isLiveSlot: true,
+        }
+      : nowPlaying
+        ? {
+            id: nowPlaying.id,
+            videoId: nowPlaying.videoId,
+            title: nowPlaying.title,
+            subtitle: `ขอโดย: ${nowPlaying.singerName}`,
+            thumbnail: nowPlaying.thumbnail,
+            isLiveSlot: false,
+          }
+        : null;
 
   useEffect(() => {
     const validKeys = new Set(
@@ -423,10 +445,18 @@ export function RemotePage({ defaultTab = 'search' }) {
                         </div>
 
                         {/* 4-Way Queue Controls for EVERYONE (No PIN required) */}
-                        <div className="queue-actions-row">
+                        <div
+                          className="queue-actions-row"
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(4, 1fr)',
+                            gap: 6,
+                          }}
+                        >
                           <button
                             type="button"
                             className="queue-action-btn"
+                            style={{ justifyContent: 'center' }}
                             disabled={idx === 0}
                             onClick={() => playNext(song.id, selectedQueueKey)}
                           >
@@ -435,6 +465,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                           <button
                             type="button"
                             className="queue-action-btn"
+                            style={{ justifyContent: 'center' }}
                             disabled={idx === 0}
                             onClick={() => reorderQueue(idx, idx - 1, selectedQueueKey)}
                           >
@@ -444,6 +475,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                           <button
                             type="button"
                             className="queue-action-btn"
+                            style={{ justifyContent: 'center' }}
                             disabled={idx === selectedQueue.length - 1}
                             onClick={() => reorderQueue(idx, idx + 1, selectedQueueKey)}
                           >
@@ -453,6 +485,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                           <button
                             type="button"
                             className="queue-action-btn"
+                            style={{ justifyContent: 'center' }}
                             disabled={idx === selectedQueue.length - 1}
                             onClick={() => moveToBottom(song.id, selectedQueueKey)}
                           >
@@ -466,182 +499,254 @@ export function RemotePage({ defaultTab = 'search' }) {
               )}
             </section>
 
-            <section className="surface-panel" style={{ padding: 14 }}>
-              <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 8px' }}>
-                ตารางกิจกรรมคืนนี้
-              </h2>
-              {!scheduleState?.enabled ? (
-                <p style={{ margin: 0, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>
-                  ตอนนี้เปิดเพลงอิสระ (ยังไม่ได้เปิดตารางเวลา) แต่คุณยังแตะแถบด้านบนเพื่อจองเพลงล่วงหน้าได้
-                </p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  {(state?.schedule || []).map((slot, idx) => {
-                    const isCurrent = activeSlot?.id === slot.id;
-                    return (
-                      <div
-                        key={slot.id}
-                        className={idx > 0 ? 'divider-row' : ''}
-                        style={{ padding: '8px 0', display: 'flex', justifyContent: 'space-between', gap: 8 }}
-                      >
-                        <span style={{ color: isCurrent ? 'var(--champagne-bright)' : 'var(--text-ivory)', fontWeight: isCurrent ? 700 : 400 }}>
-                          {slot.title}
-                        </span>
-                        <span className="tabular" style={{ color: 'var(--text-mist)', flexShrink: 0 }}>
-                          {slot.startTime}–{slot.endTime}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+            <details className="surface-panel" style={{ padding: 14 }}>
+              <summary
+                className="font-display"
+                style={{
+                  fontSize: 'var(--text-body)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  listStyle: 'none',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
+              >
+                <span>ตารางกิจกรรมคืนนี้ ({(state?.schedule || []).length})</span>
+                <span style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)' }}>
+                  แตะเพื่อดู
+                </span>
+              </summary>
+              <div style={{ marginTop: 10 }}>
+                {!scheduleState?.enabled ? (
+                  <p style={{ margin: 0, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>
+                    ตอนนี้เปิดเพลงอิสระ (ยังไม่ได้เปิดตารางเวลา) แต่คุณยังแตะแถบด้านบนเพื่อจองเพลงล่วงหน้าได้
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {(state?.schedule || []).map((slot, idx) => {
+                      const isCurrent = activeSlot?.id === slot.id;
+                      return (
+                        <div
+                          key={slot.id}
+                          className={idx > 0 ? 'divider-row' : ''}
+                          style={{ padding: '8px 0', display: 'flex', justifyContent: 'space-between', gap: 8 }}
+                        >
+                          <span style={{ color: isCurrent ? 'var(--champagne-bright)' : 'var(--text-ivory)', fontWeight: isCurrent ? 700 : 400 }}>
+                            {slot.title}
+                          </span>
+                          <span className="tabular" style={{ color: 'var(--text-mist)', flexShrink: 0 }}>
+                            {slot.startTime}–{slot.endTime}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </details>
           </div>
         )}
 
-        {/* Tab 3: Full Mobile Host Control */}
+        {/* Tab 3: Full Mobile Host Control (Organized into 3 Sub-Tabs) */}
         {tab === 'host' && isHostUnlocked && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {/* Full Mobile TV Player Controller */}
-            <section className="surface-panel" style={{ padding: 16 }}>
-              <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 12px' }}>
-                ควบคุมการเล่นบนจอทีวี
-              </h2>
-
-              {nowPlaying ? (
-                <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14 }}>
-                  <img
-                    src={nowPlaying.thumbnail}
-                    alt=""
-                    width={84}
-                    height={50}
-                    style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
-                  />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{nowPlaying.title}</div>
-                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)' }}>
-                      ขอโดย: {nowPlaying.singerName}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <p style={{ color: 'var(--text-mist)', margin: '0 0 14px', fontSize: 'var(--text-sm)' }}>
-                  ยังไม่มีเพลงที่กำลังเล่น
-                </p>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 14 }}>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  style={{ padding: '8px 10px' }}
-                  onClick={() =>
-                    sendPlayerCmd(state?.playerState?.isPlaying ? 'pause' : 'play')
-                  }
-                >
-                  {state?.playerState?.isPlaying ? <Pause size={17} /> : <Play size={17} />}
-                  {state?.playerState?.isPlaying ? 'หยุด' : 'เล่น'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ padding: '8px 10px' }}
-                  onClick={() => sendPlayerCmd('skip')}
-                >
-                  <SkipForward size={17} />
-                  ข้ามเพลง
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  style={{ padding: '8px 10px' }}
-                  onClick={() => sendPlayerCmd('replay')}
-                >
-                  <RotateCcw size={17} />
-                  เริ่มใหม่
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-                <button
-                  type="button"
-                  className="btn-icon"
-                  style={{ width: 38, height: 38 }}
-                  onClick={() =>
-                    sendPlayerCmd(
-                      'volume',
-                      currentVolume > 0 ? 0 : prevVolumeRef.current || 85
-                    )
-                  }
-                  title={currentVolume > 0 ? 'ปิดเสียง' : 'เปิดเสียง'}
-                >
-                  {currentVolume > 0 ? <Volume2 size={17} /> : <VolumeX size={17} color="var(--crimson)" />}
-                </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={currentVolume}
-                  onChange={(e) => sendPlayerCmd('volume', Number(e.target.value))}
-                  style={{ flex: 1, accentColor: 'var(--champagne)' }}
-                  aria-label="ระดับเสียงทีวี"
-                />
-                <span className="tabular" style={{ width: 42, textAlign: 'right', fontSize: 'var(--text-sm)' }}>
-                  {currentVolume}%
-                </span>
-              </div>
-
+            <div
+              className="segmented"
+              role="tablist"
+              aria-label="เมนูคุมงาน Host"
+              style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}
+            >
               <button
                 type="button"
-                className={state?.playerState?.showQrOnTv ? 'btn-primary' : 'btn-secondary'}
-                style={{ width: '100%' }}
-                onClick={() => sendPlayerCmd('toggle-qr')}
+                role="tab"
+                aria-selected={hostSubTab === 'player'}
+                className={`segmented-btn ${hostSubTab === 'player' ? 'active-gold' : ''}`}
+                onClick={() => setHostSubTab('player')}
               >
-                <QrCode size={18} />
-                {state?.playerState?.showQrOnTv
-                  ? 'ซ่อน QR Code บนจอทีวี'
-                  : 'แสดง QR Code บนจอทีวี'}
+                รีโมตทีวี
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={hostSubTab === 'schedule'}
+                className={`segmented-btn ${hostSubTab === 'schedule' ? 'active-gold' : ''}`}
+                onClick={() => setHostSubTab('schedule')}
+              >
+                ตารางเวลา
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={hostSubTab === 'settings'}
+                className={`segmented-btn ${hostSubTab === 'settings' ? 'active-gold' : ''}`}
+                onClick={() => setHostSubTab('settings')}
+              >
+                ตั้งค่า
+              </button>
+            </div>
 
-              <PlaybackSeekControls
-                nowPlaying={nowPlaying}
-                progress={playerProgress}
-                onSeekRelative={(delta) => sendPlayerCmd('seek-relative', delta)}
-                onSeekTo={(sec) => sendPlayerCmd('seek-to', sec)}
+            {hostSubTab === 'player' && (
+              <section className="surface-panel" style={{ padding: 16 }}>
+                <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 12px' }}>
+                  ควบคุมการเล่นบนจอทีวี
+                </h2>
+
+                {activeControlMedia ? (
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14 }}>
+                    <img
+                      src={activeControlMedia.thumbnail}
+                      alt=""
+                      width={84}
+                      height={50}
+                      style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+                        {activeControlMedia.title}
+                      </div>
+                      <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)' }}>
+                        {activeControlMedia.subtitle}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p style={{ color: 'var(--text-mist)', margin: '0 0 14px', fontSize: 'var(--text-sm)' }}>
+                    ยังไม่มีเพลงหรือคลิปที่กำลังเล่น
+                  </p>
+                )}
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns:
+                      effectiveMode === 'youtube_live' ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)',
+                    gap: 8,
+                    marginBottom: 14,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ padding: '8px 10px' }}
+                    onClick={() =>
+                      sendPlayerCmd(state?.playerState?.isPlaying ? 'pause' : 'play')
+                    }
+                  >
+                    {state?.playerState?.isPlaying ? <Pause size={17} /> : <Play size={17} />}
+                    {state?.playerState?.isPlaying ? 'หยุด' : 'เล่น'}
+                  </button>
+                  {effectiveMode !== 'youtube_live' && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: '8px 10px' }}
+                      onClick={() => sendPlayerCmd('skip')}
+                    >
+                      <SkipForward size={17} />
+                      ข้ามเพลง
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ padding: '8px 10px' }}
+                    onClick={() => sendPlayerCmd('replay')}
+                  >
+                    <RotateCcw size={17} />
+                    เริ่มใหม่
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 38, height: 38 }}
+                    onClick={() =>
+                      sendPlayerCmd(
+                        'volume',
+                        currentVolume > 0 ? 0 : prevVolumeRef.current || 85
+                      )
+                    }
+                    title={currentVolume > 0 ? 'ปิดเสียง' : 'เปิดเสียง'}
+                  >
+                    {currentVolume > 0 ? <Volume2 size={17} /> : <VolumeX size={17} color="var(--crimson)" />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={currentVolume}
+                    onChange={(e) => sendPlayerCmd('volume', Number(e.target.value))}
+                    style={{ flex: 1, accentColor: 'var(--champagne)' }}
+                    aria-label="ระดับเสียงทีวี"
+                  />
+                  <span className="tabular" style={{ width: 42, textAlign: 'right', fontSize: 'var(--text-sm)' }}>
+                    {currentVolume}%
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  className={state?.playerState?.showQrOnTv ? 'btn-primary' : 'btn-secondary'}
+                  style={{ width: '100%' }}
+                  onClick={() => sendPlayerCmd('toggle-qr')}
+                >
+                  <QrCode size={18} />
+                  {state?.playerState?.showQrOnTv
+                    ? 'ซ่อน QR Code บนจอทีวี'
+                    : 'แสดง QR Code บนจอทีวี'}
+                </button>
+
+                <PlaybackSeekControls
+                  nowPlaying={nowPlaying}
+                  activeMedia={activeControlMedia}
+                  isLiveSlot={Boolean(activeControlMedia?.isLiveSlot)}
+                  progress={playerProgress}
+                  onSeekRelative={(delta) => sendPlayerCmd('seek-relative', delta)}
+                  onSeekTo={(sec) => sendPlayerCmd('seek-to', sec)}
+                  onSeekLive={() => sendPlayerCmd('seek-live')}
+                  showToast={showToast}
+                />
+              </section>
+            )}
+
+            {hostSubTab === 'schedule' && (
+              <SchedulePanel
+                state={state}
+                scheduleState={scheduleState}
+                hostPin={hostPin}
                 showToast={showToast}
+                saveSchedule={saveSchedule}
+                toggleScheduleEnabled={toggleScheduleEnabled}
+                extendSchedule={extendSchedule}
+                overrideSchedule={overrideSchedule}
+                clearOverride={clearOverride}
+                loadPreset={loadPreset}
               />
-            </section>
+            )}
 
-            <SchedulePanel
-              state={state}
-              scheduleState={scheduleState}
-              hostPin={hostPin}
-              showToast={showToast}
-              saveSchedule={saveSchedule}
-              toggleScheduleEnabled={toggleScheduleEnabled}
-              extendSchedule={extendSchedule}
-              overrideSchedule={overrideSchedule}
-              clearOverride={clearOverride}
-              loadPreset={loadPreset}
-            />
-            <SettingsPanel
-              state={state}
-              hostPin={hostPin}
-              showToast={showToast}
-              updateSettings={updateSettings}
-              verifyPin={verifyPin}
-              triggerTestCountdown={triggerTestCountdown}
-            />
+            {hostSubTab === 'settings' && (
+              <SettingsPanel
+                state={state}
+                hostPin={hostPin}
+                showToast={showToast}
+                updateSettings={updateSettings}
+                verifyPin={verifyPin}
+                triggerTestCountdown={triggerTestCountdown}
+              />
+            )}
           </div>
         )}
       </div>
 
       {/* Persistent Mini-Player */}
-      {nowPlaying && (
+      {activeControlMedia && (
         <div className="remote-miniplayer">
           <div className="remote-miniplayer-inner">
             <img
-              src={nowPlaying.thumbnail}
+              src={activeControlMedia.thumbnail}
               alt=""
               width={44}
               height={32}
@@ -657,10 +762,10 @@ export function RemotePage({ defaultTab = 'search' }) {
                   textOverflow: 'ellipsis',
                 }}
               >
-                {nowPlaying.title}
+                {activeControlMedia.title}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--champagne)' }}>
-                กำลังเล่น • {nowPlaying.singerName}
+                กำลังเล่น • {activeControlMedia.subtitle}
               </div>
             </div>
 
@@ -676,14 +781,16 @@ export function RemotePage({ defaultTab = 'search' }) {
                 >
                   {state?.playerState?.isPlaying ? <Pause size={15} /> : <Play size={15} />}
                 </button>
-                <button
-                  className="btn-icon"
-                  style={{ width: 36, height: 36 }}
-                  onClick={() => sendPlayerCmd('skip')}
-                  aria-label="ข้ามเพลง"
-                >
-                  <SkipForward size={15} />
-                </button>
+                {effectiveMode !== 'youtube_live' && (
+                  <button
+                    className="btn-icon"
+                    style={{ width: 36, height: 36 }}
+                    onClick={() => sendPlayerCmd('skip')}
+                    aria-label="ข้ามเพลง"
+                  >
+                    <SkipForward size={15} />
+                  </button>
+                )}
                 <button
                   className="btn-icon"
                   style={{ width: 36, height: 36 }}

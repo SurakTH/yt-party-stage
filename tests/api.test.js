@@ -443,6 +443,7 @@ test('Seek controls (Host-only, zero playbackNonce bump), tv:progress broadcast,
       videoId: 'dQw4w9WgXcQ',
       currentTime: 92,
       duration: 3600,
+      isLiveStream: false,
     });
 
     // 4. schedule:save auto-sorts overnight slots chronologically
@@ -469,6 +470,69 @@ test('Seek controls (Host-only, zero playbackNonce bump), tv:progress broadcast,
     });
     const extBlocked = await emitWithAck(guest, 'schedule:extend', { pin: '1234', minutes: 5 });
     assert.equal(extBlocked.ok, false);
+
+    // 6. youtube_live mode: linked video allows play/pause/replay/seek, while true LIVE blocks seek & allows seek-live
+    await emitWithAck(guest, 'schedule:save', {
+      pin: '1234',
+      slots: [
+        {
+          id: 'live-slot',
+          title: 'Fireworks Live / Video',
+          startTime: '00:00',
+          endTime: '23:59',
+          mode: 'youtube_live',
+          youtubeUrl: 'https://www.youtube.com/watch?v=kJQP7kiw5Fk',
+          enabled: true,
+        },
+      ],
+    });
+    await emitWithAck(guest, 'schedule:override', {
+      pin: '1234',
+      mode: 'manual_slot',
+      slotId: 'live-slot',
+    });
+    assert.equal(srv.store.state.playerState.isPlaying, true);
+
+    await emitWithAck(guest, 'player:command', { pin: '1234', command: 'pause' });
+    assert.equal(srv.store.state.playerState.isPlaying, false);
+    await emitWithAck(guest, 'player:command', { pin: '1234', command: 'play' });
+    assert.equal(srv.store.state.playerState.isPlaying, true);
+
+    // Linked video (isLiveStream: false) allows seek-relative
+    tv.emit('tv:progress', {
+      videoId: 'kJQP7kiw5Fk',
+      currentTime: 30,
+      duration: 280,
+      isLiveStream: false,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    const linkedSeek = await emitWithAck(guest, 'player:command', {
+      pin: '1234',
+      command: 'seek-relative',
+      value: 10,
+    });
+    assert.equal(linkedSeek.ok, true);
+
+    // True LIVE stream (isLiveStream: true) blocks seek-relative/seek-to and allows seek-live
+    tv.emit('tv:progress', {
+      videoId: 'kJQP7kiw5Fk',
+      currentTime: 120,
+      duration: 0,
+      isLiveStream: true,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    const liveSeekBlocked = await emitWithAck(guest, 'player:command', {
+      pin: '1234',
+      command: 'seek-relative',
+      value: -10,
+    });
+    assert.equal(liveSeekBlocked.ok, false);
+
+    const liveJumpOk = await emitWithAck(guest, 'player:command', {
+      pin: '1234',
+      command: 'seek-live',
+    });
+    assert.equal(liveJumpOk.ok, true);
   } finally {
     tv.disconnect();
     guest.disconnect();

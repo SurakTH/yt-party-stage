@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FastForward, Rewind } from 'lucide-react';
+import { FastForward, Radio, Rewind } from 'lucide-react';
 
 export function formatMediaTime(totalSeconds) {
   const clamped = Math.max(0, Math.floor(Number(totalSeconds) || 0));
@@ -45,26 +45,73 @@ export function parseJumpInput(raw) {
 
 export function PlaybackSeekControls({
   nowPlaying,
+  activeMedia,
+  isLiveSlot = false,
   progress,
   onSeekRelative,
   onSeekTo,
+  onSeekLive,
   showToast,
 }) {
   const [draggingSec, setDraggingSec] = useState(null);
   const [jumpText, setJumpText] = useState('');
 
+  const media = activeMedia || nowPlaying;
   const sameVideo =
-    Boolean(nowPlaying?.videoId) && progress?.videoId === nowPlaying.videoId;
+    Boolean(media?.videoId) && progress?.videoId === media.videoId;
   const duration = sameVideo ? Math.max(0, Number(progress?.duration) || 0) : 0;
   const liveTime = sameVideo ? Math.max(0, Number(progress?.currentTime) || 0) : 0;
+  const isLiveStream = sameVideo
+    ? Boolean(progress?.isLiveStream)
+    : Boolean(isLiveSlot);
   const displayTime = draggingSec !== null ? draggingSec : liveTime;
 
   useEffect(() => {
     setDraggingSec(null);
     setJumpText('');
-  }, [nowPlaying?.id, nowPlaying?.videoId]);
+  }, [media?.id, media?.videoId]);
 
-  if (!nowPlaying) return null;
+  if (!media?.videoId) return null;
+
+  if (isLiveStream) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          marginTop: 12,
+          paddingTop: 12,
+          borderTop: '1px solid var(--border-subtle)',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 'var(--text-sm)',
+            fontWeight: 600,
+            color: '#fda4af',
+          }}
+        >
+          <Radio size={15} color="var(--crimson)" />
+          ไลฟ์สด (LIVE)
+        </div>
+        <button
+          type="button"
+          className="btn-secondary"
+          style={{ minHeight: 38, padding: '6px 14px', fontSize: 'var(--text-sm)' }}
+          onClick={() => onSeekLive?.()}
+        >
+          <Radio size={15} color="var(--crimson)" />
+          กลับไปจุดสด (LIVE)
+        </button>
+      </div>
+    );
+  }
 
   const sliderMax = Math.max(1, Math.floor(duration));
   const sliderVal = Math.min(Math.floor(displayTime), sliderMax);

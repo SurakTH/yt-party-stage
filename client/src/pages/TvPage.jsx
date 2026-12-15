@@ -559,6 +559,23 @@ export function TvPage() {
     }
   };
 
+  const activeControlMedia =
+    effectiveMode === 'youtube_live' && activeSlot?.youtubeVideoId
+      ? {
+          id: activeSlot.id,
+          videoId: activeSlot.youtubeVideoId,
+          title: activeSlot.title,
+          isLiveSlot: true,
+        }
+      : nowPlaying
+        ? {
+            id: nowPlaying.id,
+            videoId: nowPlaying.videoId,
+            title: nowPlaying.title,
+            isLiveSlot: false,
+          }
+        : null;
+
   useEffect(() => {
     const onKeyDown = (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
@@ -571,16 +588,24 @@ export function TvPage() {
       } else if (key === 'f') {
         e.preventDefault();
         toggleFullscreen();
-      } else if (e.code === 'Space' && effectiveMode === 'karaoke' && nowPlaying) {
+      } else if (e.code === 'Space' && activeControlMedia) {
         e.preventDefault();
         sendPlayerCmd(state?.playerState?.isPlaying ? 'pause' : 'play');
       } else if (key === 'n' && effectiveMode === 'karaoke' && nowPlaying) {
         e.preventDefault();
         sendPlayerCmd('skip');
-      } else if (e.code === 'ArrowLeft' && effectiveMode === 'karaoke' && nowPlaying) {
+      } else if (
+        e.code === 'ArrowLeft' &&
+        activeControlMedia &&
+        !playerProgress?.isLiveStream
+      ) {
         e.preventDefault();
         sendPlayerCmd('seek-relative', -10);
-      } else if (e.code === 'ArrowRight' && effectiveMode === 'karaoke' && nowPlaying) {
+      } else if (
+        e.code === 'ArrowRight' &&
+        activeControlMedia &&
+        !playerProgress?.isLiveStream
+      ) {
         e.preventDefault();
         sendPlayerCmd('seek-relative', 10);
       }
@@ -592,6 +617,8 @@ export function TvPage() {
     emitTvToggleQr,
     effectiveMode,
     nowPlaying,
+    activeControlMedia,
+    playerProgress?.isLiveStream,
     sendPlayerCmd,
     state?.playerState?.isPlaying,
   ]);
@@ -695,10 +722,12 @@ export function TvPage() {
                       {state.playerState.isPlaying ? <Pause size={17} /> : <Play size={17} />}
                       {state.playerState.isPlaying ? 'หยุด' : 'เล่น'}
                     </button>
-                    <button className="btn-secondary" onClick={() => sendPlayerCmd('skip')}>
-                      <SkipForward size={17} />
-                      ข้ามเพลง
-                    </button>
+                    {effectiveMode !== 'youtube_live' && (
+                      <button className="btn-secondary" onClick={() => sendPlayerCmd('skip')}>
+                        <SkipForward size={17} />
+                        ข้ามเพลง
+                      </button>
+                    )}
                     <button className="btn-secondary" onClick={() => sendPlayerCmd('replay')}>
                       <RotateCcw size={17} />
                       เริ่มใหม่
@@ -721,9 +750,12 @@ export function TvPage() {
 
                   <PlaybackSeekControls
                     nowPlaying={nowPlaying}
+                    activeMedia={activeControlMedia}
+                    isLiveSlot={Boolean(activeControlMedia?.isLiveSlot)}
                     progress={playerProgress}
                     onSeekRelative={(delta) => sendPlayerCmd('seek-relative', delta)}
                     onSeekTo={(sec) => sendPlayerCmd('seek-to', sec)}
+                    onSeekLive={() => sendPlayerCmd('seek-live')}
                     showToast={showToast}
                   />
                 </div>
@@ -979,10 +1011,15 @@ export function TvPage() {
           {activeSlot.youtubeVideoId ? (
             <YouTubeStage
               videoId={activeSlot.youtubeVideoId}
-              isPlaying={true}
+              isPlaying={state.playerState.isPlaying}
               volume={state.playerState.volume}
               ducked={siriDucking || popupDucking}
+              playbackNonce={state.playerState.playbackNonce}
               isLive={true}
+              seekCommand={seekCommand}
+              onProgress={({ videoId, currentTime, duration, isLiveStream }) =>
+                emitTvProgress(videoId, currentTime, duration, isLiveStream)
+              }
               onError={handleYouTubeError}
             />
           ) : (
@@ -1091,8 +1128,8 @@ export function TvPage() {
             playbackNonce={state.playerState.playbackNonce}
             isLive={false}
             seekCommand={seekCommand}
-            onProgress={({ videoId, currentTime, duration }) =>
-              emitTvProgress(videoId, currentTime, duration)
+            onProgress={({ videoId, currentTime, duration, isLiveStream }) =>
+              emitTvProgress(videoId, currentTime, duration, isLiveStream)
             }
             onEnded={(vid) => emitTvSongEnded(vid)}
             onError={handleYouTubeError}
