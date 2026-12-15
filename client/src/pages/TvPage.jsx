@@ -102,8 +102,11 @@ export function TvPage() {
 
   const lastSpokenWarningRef = useRef('');
   const lastSpokenDigitRef = useRef(null);
-  const lastPopupSongIdRef = useRef(null);
+  const lastPopupKeyRef = useRef(null);
   const prevActiveKeyRef = useRef(null);
+  const popupCleanupRef = useRef(null);
+  const welcomeCleanupRef = useRef(null);
+  const latestRef = useRef({});
 
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
   const activeSlot = scheduleState?.activeSlot || null;
@@ -123,6 +126,21 @@ export function TvPage() {
     announceCountdown10: true,
     announceNextSong: false,
   };
+
+  latestRef.current = {
+    voiceCfg,
+    activeSlot,
+    scheduleEnabled: Boolean(scheduleState?.enabled),
+    freeplayShowSongPopup: state?.settings?.freeplayShowSongPopup !== false,
+  };
+
+  // Cleanup timers/speech ONLY on TvPage unmount
+  useEffect(() => {
+    return () => {
+      popupCleanupRef.current?.();
+      welcomeCleanupRef.current?.();
+    };
+  }, []);
 
   // Keep selectedQueueKey synced with activeQueueKey (fixes Bug #4)
   useEffect(() => {
@@ -150,22 +168,105 @@ export function TvPage() {
     setEmbedError(null);
   }, [nowPlaying?.videoId, nowPlaying?.id, effectiveMode]);
 
-  // Big Center-Screen Song Pop-up + Dimmer + 25% Ducking (stays open until Siri finishes!)
+  // Big Center-Screen Pop-up + Dimmer + 25% Ducking (Karaoke Songs & YouTube Live/Linked Videos)
   useEffect(() => {
+    // 1. YouTube Live / Linked Video Mode Pop-up (plays video dimmed & ducked behind, NO requester name)
+    if (effectiveMode === 'youtube_live' && activeSlot) {
+      const liveKey = `live:${activeSlot.id}:${activeSlot.youtubeVideoId || ''}`;
+      if (lastPopupKeyRef.current === liveKey) return;
+      lastPopupKeyRef.current = liveKey;
+
+      popupCleanupRef.current?.();
+      popupCleanupRef.current = null;
+
+      if (activeSlot.showSongPopup === false) {
+        setSongPopup(null);
+        setPopupDucking(false);
+        return;
+      }
+
+      const customMsg = activeSlot.siriMessage || '';
+      const thumb = activeSlot.youtubeVideoId
+        ? `https://i.ytimg.com/vi/${activeSlot.youtubeVideoId}/hqdefault.jpg`
+        : '';
+
+      setSongPopup({
+        id: liveKey,
+        badge: 'เริ่มถ่ายทอดสด / คลิปพิเศษ!',
+        title: activeSlot.title,
+        singerName: '',
+        showRequester: false,
+        thumbnail: thumb,
+        siriMessage: customMsg,
+      });
+      setPopupDucking(true);
+
+      let closeTimer = null;
+      let cancelSpeech = () => {};
+      const { voiceCfg: vCfg } = latestRef.current;
+
+      if (vCfg.enabled) {
+        const speechText = `เข้าสู่ช่วง ${activeSlot.title} แล้วค่ะ${
+          customMsg ? ` ${customMsg}` : ''
+        }`;
+        const startedAt = Date.now();
+        cancelSpeech = speakThai(speechText, {
+          chime: 'celebrate',
+          onStart: () => setSiriDucking(true),
+          onEnd: () => {
+            setSiriDucking(false);
+            const elapsed = Date.now() - startedAt;
+            const waitMs = Math.max(800, 2600 - elapsed);
+            closeTimer = setTimeout(() => {
+              setSongPopup(null);
+              setPopupDucking(false);
+            }, waitMs);
+          },
+        });
+      } else {
+        closeTimer = setTimeout(() => {
+          setSongPopup(null);
+          setPopupDucking(false);
+        }, 5000);
+      }
+
+      popupCleanupRef.current = () => {
+        if (closeTimer) clearTimeout(closeTimer);
+        cancelSpeech();
+      };
+      return;
+    }
+
+    // 2. Karaoke / MV Song Pop-up
     if (!nowPlaying?.id || effectiveMode !== 'karaoke') {
+      popupCleanupRef.current?.();
+      popupCleanupRef.current = null;
+      lastPopupKeyRef.current = null;
       setSongPopup(null);
       setPopupDucking(false);
       return;
     }
-    // Wait until New Activity welcome announcement finishes before showing Song Pop-up
+
     if (welcomeSplash || activityPausedForSiri) return;
-    if (lastPopupSongIdRef.current === nowPlaying.id) return;
-    lastPopupSongIdRef.current = nowPlaying.id;
+
+    const songKey = `song:${nowPlaying.id}`;
+    if (lastPopupKeyRef.current === songKey) return;
+    lastPopupKeyRef.current = songKey;
+
+    popupCleanupRef.current?.();
+    popupCleanupRef.current = null;
+
+    const {
+      scheduleEnabled,
+      activeSlot: curSlot,
+      freeplayShowSongPopup,
+      voiceCfg: vCfg,
+    } = latestRef.current;
 
     const popupAllowed =
-      scheduleState?.enabled && activeSlot?.mode === 'karaoke'
-        ? activeSlot.showSongPopup !== false
-        : state?.settings?.freeplayShowSongPopup !== false;
+      scheduleEnabled && curSlot?.mode === 'karaoke'
+        ? curSlot.showSongPopup !== false
+        : freeplayShowSongPopup;
 
     if (!popupAllowed) {
       setSongPopup(null);
@@ -178,8 +279,10 @@ export function TvPage() {
 
     setSongPopup({
       id: nowPlaying.id,
+      badge: 'เพลงถัดไปมาแล้ว!',
       title: nowPlaying.title,
       singerName: singer,
+      showRequester: true,
       thumbnail: nowPlaying.thumbnail,
       siriMessage: customMsg,
     });
@@ -188,7 +291,7 @@ export function TvPage() {
     let closeTimer = null;
     let cancelSpeech = () => {};
 
-    if (voiceCfg.enabled) {
+    if (vCfg.enabled) {
       const whoText =
         singer === 'ไม่ระบุตัวตน' ? 'จากผู้ไม่ระบุตัวตน' : `ขอโดยคุณ ${singer}`;
       const speechText = `เพลงต่อไป ${nowPlaying.title} ${whoText}${
@@ -215,25 +318,17 @@ export function TvPage() {
       }, 5000);
     }
 
-    return () => {
+    popupCleanupRef.current = () => {
       if (closeTimer) clearTimeout(closeTimer);
       cancelSpeech();
     };
   }, [
     nowPlaying?.id,
-    nowPlaying?.title,
-    nowPlaying?.singerName,
-    nowPlaying?.thumbnail,
-    nowPlaying?.siriMessage,
     effectiveMode,
+    activeSlot?.id,
+    activeSlot?.youtubeVideoId,
     welcomeSplash,
     activityPausedForSiri,
-    scheduleState?.enabled,
-    activeSlot?.id,
-    activeSlot?.mode,
-    activeSlot?.showSongPopup,
-    state?.settings?.freeplayShowSongPopup,
-    voiceCfg.enabled,
   ]);
 
   // Auto-skip countdown for unembeddable video when queue has next song
@@ -355,23 +450,37 @@ export function TvPage() {
   // Handle Real Schedule Transition Welcome Splash + PAUSE playback until Siri finishes
   useEffect(() => {
     if (!transitionEvent) return;
+    // For youtube_live with pop-up enabled, let the dimmed live pop-up handle Siri without double splash
+    if (
+      transitionEvent.mode === 'youtube_live' &&
+      transitionEvent.slot?.showSongPopup !== false
+    ) {
+      clearTransitionEvent();
+      return;
+    }
     const title = transitionEvent.slot?.title || 'ช่วงกิจกรรมใหม่';
     const customMsg = transitionEvent.slot?.siriMessage || '';
-    setWelcomeSplash({ title, siriMessage: customMsg });
+    setWelcomeSplash({ title, siriMessage: customMsg, at: Date.now() });
     clearTransitionEvent();
   }, [transitionEvent, clearTransitionEvent]);
 
   useEffect(() => {
     if (!welcomeSplash) {
+      welcomeCleanupRef.current?.();
+      welcomeCleanupRef.current = null;
       setActivityPausedForSiri(false);
       return;
     }
+
+    welcomeCleanupRef.current?.();
+    welcomeCleanupRef.current = null;
     setActivityPausedForSiri(true);
 
     let closeTimer = null;
     let cancelSpeech = () => {};
+    const { voiceCfg: vCfg } = latestRef.current;
 
-    if (voiceCfg.enabled && voiceCfg.announceCountdown10) {
+    if (vCfg.enabled && vCfg.announceCountdown10) {
       const text = `เข้าสู่ช่วง ${welcomeSplash.title} แล้วค่ะ${
         welcomeSplash.siriMessage ? ` ${welcomeSplash.siriMessage}` : ''
       }`;
@@ -396,11 +505,11 @@ export function TvPage() {
       }, 3500);
     }
 
-    return () => {
+    welcomeCleanupRef.current = () => {
       if (closeTimer) clearTimeout(closeTimer);
       cancelSpeech();
     };
-  }, [welcomeSplash, voiceCfg.enabled, voiceCfg.announceCountdown10]);
+  }, [welcomeSplash]);
 
   // Auto-hide Live badge after 6s
   useEffect(() => {
@@ -844,9 +953,9 @@ export function TvPage() {
           {activeSlot.youtubeVideoId ? (
             <YouTubeStage
               videoId={activeSlot.youtubeVideoId}
-              isPlaying={!activityPausedForSiri}
+              isPlaying={true}
               volume={state.playerState.volume}
-              ducked={siriDucking}
+              ducked={siriDucking || popupDucking}
               isLive={true}
               onError={handleYouTubeError}
             />
@@ -1340,8 +1449,11 @@ export function TvPage() {
               type="button"
               className="btn-icon"
               onClick={() => {
+                popupCleanupRef.current?.();
+                popupCleanupRef.current = null;
                 setSongPopup(null);
                 setPopupDucking(false);
+                setSiriDucking(false);
               }}
               aria-label="ปิดป๊อปอัป"
               style={{
@@ -1370,21 +1482,23 @@ export function TvPage() {
               }}
             >
               <Sparkles size={16} />
-              เพลงถัดไปมาแล้ว!
+              {songPopup.badge || 'เพลงถัดไปมาแล้ว!'}
             </div>
 
-            <img
-              src={songPopup.thumbnail}
-              alt=""
-              style={{
-                width: '100%',
-                maxWidth: 360,
-                aspectRatio: '16 / 9',
-                borderRadius: 18,
-                objectFit: 'cover',
-                boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
-              }}
-            />
+            {songPopup.thumbnail && (
+              <img
+                src={songPopup.thumbnail}
+                alt=""
+                style={{
+                  width: '100%',
+                  maxWidth: 360,
+                  aspectRatio: '16 / 9',
+                  borderRadius: 18,
+                  objectFit: 'cover',
+                  boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
+                }}
+              />
+            )}
 
             <div
               className="font-display"
@@ -1398,15 +1512,17 @@ export function TvPage() {
               {songPopup.title}
             </div>
 
-            <div
-              style={{
-                fontSize: '1.1rem',
-                color: 'var(--champagne-bright)',
-                fontWeight: 600,
-              }}
-            >
-              ขอโดย: {songPopup.singerName}
-            </div>
+            {songPopup.showRequester && songPopup.singerName && (
+              <div
+                style={{
+                  fontSize: '1.1rem',
+                  color: 'var(--champagne-bright)',
+                  fontWeight: 600,
+                }}
+              >
+                ขอโดย: {songPopup.singerName}
+              </div>
+            )}
 
             {songPopup.siriMessage && (
               <div className="song-popup-quote">

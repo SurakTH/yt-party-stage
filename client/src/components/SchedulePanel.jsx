@@ -274,21 +274,6 @@ export function SchedulePanel({
 
           <div style={{ marginBottom: 14 }}>
             <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
-              ข้อความให้สิริพูดตอนเข้ากิจกรรมนี้ (เว้นว่างได้)
-            </label>
-            <input
-              className="field-input"
-              placeholder="เช่น เตรียมแก้วให้พร้อม สวัสดีปีใหม่ทุกคน!"
-              value={editingSlot.siriMessage || ''}
-              onChange={(e) =>
-                setEditingSlot({ ...editingSlot, siriMessage: e.target.value })
-              }
-              maxLength={220}
-            />
-          </div>
-
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
               ชื่อกิจกรรม
             </label>
             <input
@@ -352,7 +337,7 @@ export function SchedulePanel({
             </div>
           </div>
 
-          {editingSlot.mode === 'karaoke' && (
+          {(editingSlot.mode === 'karaoke' || editingSlot.mode === 'youtube_live') && (
             <div
               style={{
                 display: 'flex',
@@ -368,10 +353,14 @@ export function SchedulePanel({
             >
               <div>
                 <div style={{ fontWeight: 500, fontSize: 'var(--text-sm)' }}>
-                  แสดงป๊อปอัปน่ารัก + เสียงสิริ + หรี่เสียงตอนขึ้นเพลงใหม่
+                  {editingSlot.mode === 'youtube_live'
+                    ? 'แสดงป๊อปอัปน่ารัก + เสียงสิริ + หรี่เสียงตอนเริ่มไลฟ์สด / คลิป'
+                    : 'แสดงป๊อปอัปน่ารัก + เสียงสิริ + หรี่เสียงตอนขึ้นเพลงใหม่'}
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)' }}>
-                  ขึ้นป๊อปอัปใหญ่กลางจอพร้อมดรอปแสงวิดีโอ ค้างรอจนสิริพูดจบ
+                  {editingSlot.mode === 'youtube_live'
+                    ? 'เล่นวิดีโอด้านหลังแบบดรอปแสง + หรี่เสียง 25% ค้างรอจนสิริพูดจบ (ไม่โชว์ชื่อคนขอ)'
+                    : 'ขึ้นป๊อปอัปใหญ่กลางจอพร้อมดรอปแสงวิดีโอ ค้างรอจนสิริพูดจบ'}
                 </div>
               </div>
               <button
@@ -389,21 +378,6 @@ export function SchedulePanel({
               </button>
             </div>
           )}
-
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
-              ข้อความให้สิริพูดตอนเข้ากิจกรรมนี้ (เว้นว่างได้)
-            </label>
-            <input
-              className="field-input"
-              placeholder="เช่น เตรียมแก้วให้พร้อม สวัสดีปีใหม่ทุกคน!"
-              value={editingSlot.siriMessage || ''}
-              onChange={(e) =>
-                setEditingSlot({ ...editingSlot, siriMessage: e.target.value })
-              }
-              maxLength={220}
-            />
-          </div>
 
           {editingSlot.mode === 'youtube_live' && (
             <div style={{ marginBottom: 14 }}>
@@ -607,9 +581,11 @@ export function SchedulePanel({
                     </div>
                     <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginTop: 2 }}>
                       {slot.mode === 'youtube_live'
-                        ? slot.youtubeVideoId
-                          ? 'ไลฟ์สด YouTube (พร้อมแล้ว)'
-                          : 'ไลฟ์สด YouTube (ยังไม่ได้ใส่ลิงก์)'
+                        ? `${
+                            slot.youtubeVideoId
+                              ? 'ไลฟ์สด / คลิป YouTube (พร้อมแล้ว)'
+                              : 'ไลฟ์สด / คลิป YouTube (ยังไม่ได้ใส่ลิงก์)'
+                          } • ${slot.showSongPopup !== false ? 'มีป๊อปอัป + สิริ' : 'ปิดป๊อปอัป'}`
                         : slot.mode === 'custom_screen'
                           ? 'หน้าจอข้อความ / นับถอยหลัง'
                           : `คิวเพลงแยก (${queuedCount} เพลง) • ${

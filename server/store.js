@@ -55,6 +55,7 @@ export function getNewYearPreset() {
       countdownMode: 'target',
       countdownTargetTime: '00:00',
       siriMessage: '',
+      showSongPopup: true,
       enabled: true,
     },
     {

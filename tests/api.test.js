@@ -153,6 +153,23 @@ test('Remote phone enforcement: PIN security, Referrer-Policy, per-activity pre-
     });
     assert.equal(presetRes.ok, true);
 
+    const liveSlot = srv.store.state.schedule.find((s) => s.mode === 'youtube_live');
+    assert.equal(liveSlot.showSongPopup, true);
+
+    const updatedSlots = srv.store.state.schedule.map((s) =>
+      s.id === liveSlot.id
+        ? { ...s, siriMessage: 'เตรียมดูพลุกันเลย!', showSongPopup: false }
+        : s
+    );
+    const saveSchedRes = await emitWithAck(guest2, 'schedule:save', {
+      pin: '1234',
+      slots: updatedSlots,
+    });
+    assert.equal(saveSchedRes.ok, true);
+    const savedLive = srv.store.state.schedule.find((s) => s.id === liveSlot.id);
+    assert.equal(savedLive.siriMessage, 'เตรียมดูพลุกันเลย!');
+    assert.equal(savedLive.showSongPopup, false);
+
     const overrideRes = await emitWithAck(guest2, 'schedule:override', {
       pin: '1234',
       mode: 'manual_slot',

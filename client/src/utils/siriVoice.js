@@ -1,4 +1,18 @@
 let sharedAudioCtx = null;
+let cachedVoices = [];
+let activeUtterance = null;
+
+if (typeof window !== 'undefined' && window.speechSynthesis) {
+  const refreshVoices = () => {
+    try {
+      cachedVoices = window.speechSynthesis.getVoices() || [];
+    } catch {
+      cachedVoices = [];
+    }
+  };
+  refreshVoices();
+  window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
+}
 
 function getAudioCtx() {
   if (typeof window === 'undefined') return null;
@@ -51,7 +65,10 @@ export function playChime(kind = 'notice') {
 
 export function pickThaiVoice() {
   if (typeof window === 'undefined' || !window.speechSynthesis) return null;
-  const voices = window.speechSynthesis.getVoices() || [];
+  const voices =
+    cachedVoices.length > 0
+      ? cachedVoices
+      : window.speechSynthesis.getVoices() || [];
   const preferred = voices.find(
     (v) =>
       /th/i.test(v.lang) &&
@@ -60,8 +77,6 @@ export function pickThaiVoice() {
   if (preferred) return preferred;
   return voices.find((v) => /^th/i.test(v.lang)) || null;
 }
-
-let safetyTimer = null;
 
 export function speakThai(
   text,
@@ -87,50 +102,96 @@ export function speakThai(
   }
 
   let finished = false;
+  let started = false;
+  let speakDelayTimer = null;
+  let startWatchdog = null;
+  let safetyTimer = null;
+
+  const clearAllTimers = () => {
+    if (speakDelayTimer) {
+      clearTimeout(speakDelayTimer);
+      speakDelayTimer = null;
+    }
+    if (startWatchdog) {
+      clearTimeout(startWatchdog);
+      startWatchdog = null;
+    }
+    if (safetyTimer) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
+  };
+
   const finish = () => {
     if (finished) return;
     finished = true;
-    if (safetyTimer) {
-      clearTimeout(safetyTimer);
-      safetyTimer = null;
-    }
+    clearAllTimers();
+    activeUtterance = null;
     onEnd?.();
   };
 
+  const startSpeaking = () => {
+    if (finished) return;
+    try {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'th-TH';
+      utter.rate = rate;
+      utter.pitch = 1.02;
+
+      const voice = pickThaiVoice();
+      if (voice) utter.voice = voice;
+
+      // Hold module-level reference so Chrome GC never drops onend
+      activeUtterance = utter;
+
+      utter.onstart = () => {
+        started = true;
+        if (startWatchdog) {
+          clearTimeout(startWatchdog);
+          startWatchdog = null;
+        }
+        onStart?.();
+      };
+      utter.onend = finish;
+      utter.onerror = finish;
+
+      // If browser silently blocks TTS or fails to start within 2.5s, fall back cleanly
+      startWatchdog = setTimeout(() => {
+        if (!started && !finished) {
+          setTimeout(finish, 2800);
+        }
+      }, 2500);
+
+      safetyTimer = setTimeout(finish, maxWaitMs);
+
+      onStart?.();
+      window.speechSynthesis.resume?.();
+      window.speechSynthesis.speak(utter);
+    } catch {
+      finish();
+    }
+  };
+
   try {
+    const needDelay =
+      cancelPrev &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.pending);
     if (cancelPrev) {
       window.speechSynthesis.cancel();
     }
-    if (safetyTimer) {
-      clearTimeout(safetyTimer);
-      safetyTimer = null;
+    if (needDelay) {
+      speakDelayTimer = setTimeout(startSpeaking, 65);
+    } else {
+      startSpeaking();
     }
-
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'th-TH';
-    utter.rate = rate;
-    utter.pitch = 1.02;
-
-    const voice = pickThaiVoice();
-    if (voice) utter.voice = voice;
-
-    utter.onstart = () => onStart?.();
-    utter.onend = finish;
-    utter.onerror = finish;
-
-    safetyTimer = setTimeout(finish, maxWaitMs);
-    onStart?.();
-    window.speechSynthesis.speak(utter);
   } catch {
     finish();
   }
 
   return () => {
     finished = true;
-    if (safetyTimer) {
-      clearTimeout(safetyTimer);
-      safetyTimer = null;
-    }
+    clearAllTimers();
+    activeUtterance = null;
     try {
       window.speechSynthesis.cancel();
     } catch {
@@ -150,9 +211,17 @@ export function speakCountdownDigit(num, { onStart, onEnd } = {}) {
     utter.pitch = 1.05;
     const voice = pickThaiVoice();
     if (voice) utter.voice = voice;
+    activeUtterance = utter;
     utter.onstart = () => onStart?.();
-    utter.onend = () => onEnd?.();
-    utter.onerror = () => onEnd?.();
+    utter.onend = () => {
+      activeUtterance = null;
+      onEnd?.();
+    };
+    utter.onerror = () => {
+      activeUtterance = null;
+      onEnd?.();
+    };
+    window.speechSynthesis.resume?.();
     window.speechSynthesis.speak(utter);
   } catch {
     onEnd?.();
