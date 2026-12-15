@@ -52,7 +52,6 @@ export function playChime(kind = 'notice') {
 export function pickThaiVoice() {
   if (typeof window === 'undefined' || !window.speechSynthesis) return null;
   const voices = window.speechSynthesis.getVoices() || [];
-  // Prefer macOS Thai Siri voices (Kanya, Narisa, Siri)
   const preferred = voices.find(
     (v) =>
       /th/i.test(v.lang) &&
@@ -66,16 +65,37 @@ let safetyTimer = null;
 
 export function speakThai(
   text,
-  { onStart, onEnd, chime = 'notice', rate = 0.96, cancelPrev = true } = {}
+  {
+    onStart,
+    onEnd,
+    chime = 'notice',
+    rate = 0.96,
+    cancelPrev = true,
+    maxWaitMs = 20000,
+  } = {}
 ) {
-  if (!text) return;
+  if (!text) {
+    onEnd?.();
+    return () => {};
+  }
   if (chime) playChime(chime);
 
   if (typeof window === 'undefined' || !window.speechSynthesis) {
     onStart?.();
-    setTimeout(() => onEnd?.(), 1500);
-    return;
+    const fallbackTimer = setTimeout(() => onEnd?.(), 4500);
+    return () => clearTimeout(fallbackTimer);
   }
+
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (safetyTimer) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
+    onEnd?.();
+  };
 
   try {
     if (cancelPrev) {
@@ -94,28 +114,29 @@ export function speakThai(
     const voice = pickThaiVoice();
     if (voice) utter.voice = voice;
 
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      if (safetyTimer) {
-        clearTimeout(safetyTimer);
-        safetyTimer = null;
-      }
-      onEnd?.();
-    };
-
     utter.onstart = () => onStart?.();
     utter.onend = finish;
     utter.onerror = finish;
 
-    // Guarantee YouTube volume never stays ducked
-    safetyTimer = setTimeout(finish, 9000);
+    safetyTimer = setTimeout(finish, maxWaitMs);
     onStart?.();
     window.speechSynthesis.speak(utter);
   } catch {
-    onEnd?.();
+    finish();
   }
+
+  return () => {
+    finished = true;
+    if (safetyTimer) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  };
 }
 
 export function speakCountdownDigit(num, { onStart, onEnd } = {}) {

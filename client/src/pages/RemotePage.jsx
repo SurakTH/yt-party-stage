@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -68,6 +68,7 @@ export function RemotePage({ defaultTab = 'search' }) {
 
   const [tab, setTab] = useState(defaultTab);
   const [selectedQueueKey, setSelectedQueueKey] = useState('freeplay');
+  const prevActiveKeyRef = useRef(null);
   const [showWelcomeName, setShowWelcomeName] = useState(
     () => localStorage.getItem('karaoke_name_onboarded') !== '1'
   );
@@ -84,10 +85,18 @@ export function RemotePage({ defaultTab = 'search' }) {
   const activeSlot = scheduleState?.activeSlot || null;
 
   useEffect(() => {
-    setSelectedQueueKey((curr) =>
-      curr === 'freeplay' || queues[curr] ? curr : activeQueueKey
+    const validKeys = new Set(
+      (state?.schedule || [])
+        .filter((s) => s.enabled !== false && s.mode === 'karaoke')
+        .map((s) => s.id)
     );
-  }, [activeQueueKey]);
+    if (activeQueueKey === 'freeplay') validKeys.add('freeplay');
+
+    if (prevActiveKeyRef.current !== activeQueueKey || !validKeys.has(selectedQueueKey)) {
+      prevActiveKeyRef.current = activeQueueKey;
+      setSelectedQueueKey(activeQueueKey);
+    }
+  }, [activeQueueKey, state?.schedule, selectedQueueKey]);
 
   useEffect(() => {
     if (tab === 'host' && !isHostUnlocked) {
@@ -101,8 +110,8 @@ export function RemotePage({ defaultTab = 'search' }) {
     setShowWelcomeName(false);
   };
 
-  const handleAdd = async (video) => {
-    const res = await addSong(video, selectedQueueKey);
+  const handleAdd = async (video, siriMessage = '') => {
+    const res = await addSong(video, selectedQueueKey, siriMessage);
     if (res?.ok) {
       const targetName =
         selectedQueueKey === activeQueueKey

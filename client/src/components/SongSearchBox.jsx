@@ -13,6 +13,7 @@ export function SongSearchBox({
   targetLabel = '',
 }) {
   const [query, setQuery] = useState('');
+  const [siriMessage, setSiriMessage] = useState('');
   const [karaokeOnly, setKaraokeOnly] = useState(false);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState([]);
@@ -78,8 +79,9 @@ export function SongSearchBox({
   };
 
   const handleAdd = async (video) => {
-    const res = await onAddSong(video);
+    const res = await onAddSong(video, siriMessage.trim());
     if (res?.ok !== false) {
+      setSiriMessage('');
       setAddedIds((prev) => ({ ...prev, [video.videoId]: true }));
       setTimeout(() => {
         setAddedIds((prev) => ({ ...prev, [video.videoId]: false }));
@@ -108,6 +110,16 @@ export function SongSearchBox({
           {compact ? '' : 'ค้นหา'}
         </button>
       </form>
+
+      <input
+        className="field-input"
+        style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+        placeholder="ฝากข้อความให้สิริพูดตอนขึ้นเพลง (เว้นว่างได้)"
+        value={siriMessage}
+        onChange={(e) => setSiriMessage(e.target.value)}
+        maxLength={200}
+        aria-label="ฝากข้อความให้สิริพูดตอนขึ้นเพลง"
+      />
 
       <div
         style={{

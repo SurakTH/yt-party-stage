@@ -165,10 +165,11 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const isHostUnlocked = Boolean(isLocalHost || !state?.settings?.pinEnabled || pinVerified);
 
   const addSong = useCallback(
-    (video, queueKey) =>
+    (video, queueKey, siriMessage = '') =>
       emitAck('queue:add', {
         ...video,
         queueKey,
+        siriMessage: typeof siriMessage === 'string' ? siriMessage.trim() : '',
         singerName: singerName.trim() || 'ไม่ระบุตัวตน',
         clientId,
       }),

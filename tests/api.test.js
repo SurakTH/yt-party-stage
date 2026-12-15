@@ -60,21 +60,23 @@ test('Remote phone enforcement: PIN security, Referrer-Policy, per-activity pre-
     assert.equal(add1.ok, true);
     assert.equal(srv.store.state.nowPlaying.title, 'Song One MV');
 
-    // 3. Guest 1 pre-queues a song into future activity 'slot-ny-4' WITHOUT interrupting nowPlaying
+    // 3. Guest 1 pre-queues a song with optional siriMessage into future activity 'slot-ny-4' WITHOUT interrupting nowPlaying
     const preAdd = await emitWithAck(guest1, 'queue:add', {
       videoId: 'kJQP7kiw5Fk',
       title: 'Afterparty Hit',
       singerName: 'Alice',
+      siriMessage: 'สวัสดีปีใหม่ทุกคนจ้า!',
       clientId: 'client-a',
       queueKey: 'slot-ny-4',
     });
     assert.equal(preAdd.ok, true);
+    assert.equal(preAdd.song.siriMessage, 'สวัสดีปีใหม่ทุกคนจ้า!');
     assert.equal(preAdd.queueKey, 'slot-ny-4');
     assert.equal(srv.store.state.nowPlaying.title, 'Song One MV');
     assert.equal(srv.store.state.queues['slot-ny-4'].length, 1);
     assert.equal(srv.store.state.queues.freeplay.length, 0);
 
-    // 4. Guest 1 adds two songs to current freeplay queue (one without singerName -> 'ไม่ระบุตัวตน')
+    // 4. Guest 1 adds two songs to current freeplay queue (one without singerName -> 'ไม่ระบุตัวตน', siriMessage -> '')
     const add2 = await emitWithAck(guest1, 'queue:add', {
       videoId: '9bZkp7q19f0',
       title: 'Song Two MV',
@@ -82,6 +84,7 @@ test('Remote phone enforcement: PIN security, Referrer-Policy, per-activity pre-
     });
     assert.equal(add2.ok, true);
     assert.equal(add2.song.singerName, 'ไม่ระบุตัวตน');
+    assert.equal(add2.song.siriMessage, '');
 
     const add3 = await emitWithAck(guest1, 'queue:add', {
       videoId: '3JZ_D3ELwOQ',

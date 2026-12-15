@@ -257,6 +257,7 @@ export function createKaraokeServer(options = {}) {
         screenBgImage,
         countdownMode,
         countdownTargetTime,
+        siriMessage: sanitizeText(raw.siriMessage, 220),
         showSongPopup: raw.showSongPopup !== false,
         enabled: raw.enabled !== false,
       });
@@ -497,6 +498,7 @@ export function createKaraokeServer(options = {}) {
           sanitizeText(payload.thumbnail, 300) ||
           `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
         singerName: sanitizeText(payload.singerName, 40) || 'ไม่ระบุตัวตน',
+        siriMessage: sanitizeText(payload.siriMessage, 200),
         clientId: sanitizeText(payload.clientId, 60) || 'guest',
         addedAt: Date.now(),
       };

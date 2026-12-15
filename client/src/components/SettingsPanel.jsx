@@ -109,12 +109,7 @@ export function SettingsPanel({
             onToggle={() => toggleVoice('announceCountdown10')}
           />
           <VoiceRow
-            label="ประกาศชื่อเพลงและคนร้องถัดไป"
-            checked={voice.announceNextSong}
-            onToggle={() => toggleVoice('announceNextSong')}
-          />
-          <VoiceRow
-            label="ป๊อปอัปน่ารัก + หรี่เสียงตอนขึ้นเพลง (โหมดอิสระ)"
+            label="ป๊อปอัปน่ารัก + เสียงสิริ + หรี่เสียง (โหมดเล่นอิสระ)"
             checked={freeplayShowSongPopup}
             onToggle={() => updateSettings({ freeplayShowSongPopup: !freeplayShowSongPopup })}
           />

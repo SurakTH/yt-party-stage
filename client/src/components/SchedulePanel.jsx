@@ -26,6 +26,7 @@ function createEmptySlot() {
     screenBgImage: '',
     countdownMode: 'clock',
     countdownTargetTime: '00:00',
+    siriMessage: '',
     showSongPopup: true,
     enabled: true,
   };
@@ -273,6 +274,21 @@ export function SchedulePanel({
 
           <div style={{ marginBottom: 14 }}>
             <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
+              ข้อความให้สิริพูดตอนเข้ากิจกรรมนี้ (เว้นว่างได้)
+            </label>
+            <input
+              className="field-input"
+              placeholder="เช่น เตรียมแก้วให้พร้อม สวัสดีปีใหม่ทุกคน!"
+              value={editingSlot.siriMessage || ''}
+              onChange={(e) =>
+                setEditingSlot({ ...editingSlot, siriMessage: e.target.value })
+              }
+              maxLength={220}
+            />
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
               ชื่อกิจกรรม
             </label>
             <input
@@ -283,6 +299,21 @@ export function SchedulePanel({
               onChange={(e) =>
                 setEditingSlot({ ...editingSlot, title: e.target.value })
               }
+            />
+          </div>
+
+          <div style={{ marginBottom: 14 }}>
+            <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
+              ข้อความให้สิริพูดตอนเข้ากิจกรรมนี้ (เว้นว่างได้)
+            </label>
+            <input
+              className="field-input"
+              placeholder="เช่น เตรียมแก้วให้พร้อม สวัสดีปีใหม่ทุกคน!"
+              value={editingSlot.siriMessage || ''}
+              onChange={(e) =>
+                setEditingSlot({ ...editingSlot, siriMessage: e.target.value })
+              }
+              maxLength={220}
             />
           </div>
 
@@ -337,10 +368,10 @@ export function SchedulePanel({
             >
               <div>
                 <div style={{ fontWeight: 500, fontSize: 'var(--text-sm)' }}>
-                  แสดงป๊อปอัปน่ารัก + หรี่เสียงตอนขึ้นเพลงใหม่
+                  แสดงป๊อปอัปน่ารัก + เสียงสิริ + หรี่เสียงตอนขึ้นเพลงใหม่
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)' }}>
-                  โชว์ปกเพลงและชื่อคนขอ 5 วินาที พร้อมหรี่เสียงเพลงอัตโนมัติ
+                  ขึ้นป๊อปอัปใหญ่กลางจอพร้อมดรอปแสงวิดีโอ ค้างรอจนสิริพูดจบ
                 </div>
               </div>
               <button
@@ -358,6 +389,21 @@ export function SchedulePanel({
               </button>
             </div>
           )}
+
+          <div style={{ marginBottom: 14 }}>
+            <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
+              ข้อความให้สิริพูดตอนเข้ากิจกรรมนี้ (เว้นว่างได้)
+            </label>
+            <input
+              className="field-input"
+              placeholder="เช่น เตรียมแก้วให้พร้อม สวัสดีปีใหม่ทุกคน!"
+              value={editingSlot.siriMessage || ''}
+              onChange={(e) =>
+                setEditingSlot({ ...editingSlot, siriMessage: e.target.value })
+              }
+              maxLength={220}
+            />
+          </div>
 
           {editingSlot.mode === 'youtube_live' && (
             <div style={{ marginBottom: 14 }}>

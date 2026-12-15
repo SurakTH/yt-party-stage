@@ -366,7 +366,7 @@ a:focus-visible {
   max-width: 90vw;
 }
 
-/* Giant Center-Screen 10s Countdown Overlay */
+/* Giant Center-Screen 10s Countdown Overlay & Dark Dimmer */
 .event-countdown-overlay {
   position: fixed;
   inset: 0;
@@ -377,8 +377,8 @@ a:focus-visible {
   justify-content: center;
   text-align: center;
   padding: 32px;
-  background: radial-gradient(circle at 50% 45%, rgba(246, 210, 126, 0.16), rgba(6, 9, 22, 0.92) 70%);
-  backdrop-filter: blur(10px);
+  background: rgba(4, 6, 15, 0.78);
+  backdrop-filter: blur(8px);
 }
 
 @keyframes pulseDigit {
@@ -527,36 +527,66 @@ a:focus-visible {
   font-weight: 700;
 }
 
-/* Cute Next-Song Pop-up (Top-Center, lyrics-safe) */
-@keyframes songPopIn {
+/* Big Center-Screen Next-Song Pop-up with Dark Overlay / Dimmer */
+@keyframes dimmerFadeIn {
   0% {
     opacity: 0;
-    transform: translate(-50%, -18px) scale(0.95);
   }
   100% {
     opacity: 1;
-    transform: translate(-50%, 0) scale(1);
   }
 }
 
-.song-popup-card {
+@keyframes centerCardPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.song-popup-dimmer {
   position: fixed;
-  top: 76px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 46;
+  inset: 0;
+  z-index: 64;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: rgba(4, 6, 15, 0.74);
+  backdrop-filter: blur(6px);
+  animation: dimmerFadeIn 240ms var(--ease-out);
+}
+
+.song-popup-center-card {
+  position: relative;
+  width: min(640px, 92vw);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 12px 20px 12px 12px;
-  border-radius: 22px;
-  background: linear-gradient(135deg, rgba(24, 34, 68, 0.96), rgba(11, 16, 36, 0.96));
-  border: 1.5px solid var(--champagne);
-  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.65), 0 0 32px rgba(246, 210, 126, 0.25);
-  backdrop-filter: blur(16px);
-  max-width: min(560px, 92vw);
-  animation: songPopIn 320ms var(--ease-out);
-  pointer-events: none;
+  text-align: center;
+  gap: 14px;
+  padding: 28px 32px;
+  border-radius: 28px;
+  background: linear-gradient(155deg, #172145 0%, #0b1128 100%);
+  border: 2px solid var(--champagne);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8), 0 0 60px rgba(246, 210, 126, 0.28);
+  animation: centerCardPop 300ms var(--ease-out);
+}
+
+.song-popup-quote {
+  margin-top: 4px;
+  padding: 10px 18px;
+  border-radius: 16px;
+  background: rgba(246, 210, 126, 0.14);
+  border: 1px solid rgba(246, 210, 126, 0.45);
+  color: var(--text-ivory);
+  font-size: 1.08rem;
+  font-weight: 500;
+  max-width: 100%;
+  word-break: break-word;
 }
 
 /* First-Visit Name Welcome Pop-up (Mobile) */
