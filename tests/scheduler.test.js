@@ -122,3 +122,34 @@ test('fallback to karaoke outside all scheduled slots and supports manual overri
   assert.equal(manual.effectiveMode, 'custom_screen');
   assert.equal(manual.isOverridden, true);
 });
+
+test('isTimeInRange rejects zero-length slots and nextTransitionTitle distinguishes adjacent vs gap', () => {
+  assert.equal(isTimeInRange(parseTimeToSeconds('12:00'), parseTimeToSeconds('10:00'), parseTimeToSeconds('10:00')), false);
+
+  const slotsWithZeroAndGap = [
+    ...sampleSlots,
+    {
+      id: 'zero-slot',
+      title: 'Zero Length',
+      startTime: '10:00',
+      endTime: '10:00',
+      mode: 'karaoke',
+      enabled: true,
+    },
+  ];
+
+  // At 10:30, zero-length slot must NOT be active
+  const at1030 = computeScheduleState(makeTime(10, 30, 0), slotsWithZeroAndGap, { enabled: true });
+  assert.equal(at1030.activeSlot, null);
+  assert.equal(at1030.nextTransitionTitle, 'คาราโอเกะ & MV');
+
+  // At 23:45 (karaoke-1 ends at 23:50 -> adjacent live-1 starts at 23:50)
+  const adjacent = computeScheduleState(makeTime(23, 45, 0), slotsWithZeroAndGap, { enabled: true });
+  assert.equal(adjacent.nextTransitionTitle, 'ไลฟ์สดเคาน์ดาวน์ดูพลุ');
+
+  // At 00:25 (screen-1 ends at 00:30 -> gap until 20:00)
+  const intoGap = computeScheduleState(makeTime(0, 25, 0), slotsWithZeroAndGap, { enabled: true });
+  assert.equal(intoGap.activeSlot.id, 'screen-1');
+  assert.equal(intoGap.nextSlot.id, 'karaoke-1');
+  assert.equal(intoGap.nextTransitionTitle, 'โหมดเล่นเพลงอิสระ');
+});

@@ -129,6 +129,14 @@ export function SchedulePanel({
   const handleSaveSlot = async (e) => {
     e.preventDefault();
     if (!editingSlot) return;
+    if (!editingSlot.startTime || !editingSlot.endTime) {
+      showToast?.('กรุณากำหนดเวลาเริ่มและเวลาจบ');
+      return;
+    }
+    if (editingSlot.startTime === editingSlot.endTime) {
+      showToast?.('เวลาเริ่มและเวลาจบต้องไม่เท่ากัน');
+      return;
+    }
     const next = [...slots];
     const idx = next.findIndex((s) => s.id === editingSlot.id);
     if (idx >= 0) next[idx] = editingSlot;

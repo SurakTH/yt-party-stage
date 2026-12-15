@@ -95,6 +95,8 @@ export function getCasualPartyPreset() {
       screenBgImage: '',
       countdownMode: 'clock',
       countdownTargetTime: '22:00',
+      siriMessage: '',
+      showSongPopup: true,
       enabled: true,
     },
     {
@@ -111,6 +113,8 @@ export function getCasualPartyPreset() {
       screenBgImage: '',
       countdownMode: 'slot_end',
       countdownTargetTime: '22:15',
+      siriMessage: '',
+      showSongPopup: true,
       enabled: true,
     },
     {
@@ -127,6 +131,8 @@ export function getCasualPartyPreset() {
       screenBgImage: '',
       countdownMode: 'clock',
       countdownTargetTime: '01:00',
+      siriMessage: '',
+      showSongPopup: true,
       enabled: true,
     },
   ];
@@ -156,6 +162,7 @@ export function createDefaultState() {
       extendMinutes: 0,
       waitingForSongEnd: false,
       pendingSlotId: null,
+      waitingFromSlotId: null,
     },
     settings: {
       roomTitle: 'Happy New Year 2027 • Party Karaoke',
@@ -213,12 +220,19 @@ export class StateStore {
           tvConnected: false,
           lastError: null,
         },
-        schedule: Array.isArray(parsed.schedule) ? parsed.schedule : defaults.schedule,
+        schedule: (Array.isArray(parsed.schedule) ? parsed.schedule : defaults.schedule).map(
+          (s) => ({
+            ...s,
+            siriMessage: typeof s?.siriMessage === 'string' ? s.siriMessage : '',
+            showSongPopup: s?.showSongPopup !== false,
+          })
+        ),
         scheduleRuntime: {
           ...defaults.scheduleRuntime,
           ...(parsed.scheduleRuntime || {}),
           waitingForSongEnd: false,
           pendingSlotId: null,
+          waitingFromSlotId: null,
         },
         settings: {
           ...defaults.settings,

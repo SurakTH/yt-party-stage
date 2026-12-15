@@ -3,7 +3,7 @@ import { Link2, Plus, Search } from 'lucide-react';
 
 function looksLikeYouTubeUrl(val) {
   const s = val.trim();
-  return /(youtube\.com|youtu\.be)\//i.test(s) || /^[A-Za-z0-9_-]{11}$/.test(s);
+  return /(youtube\.com|youtu\.be)\//i.test(s);
 }
 
 export function SongSearchBox({

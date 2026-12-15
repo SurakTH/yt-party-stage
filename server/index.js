@@ -217,7 +217,9 @@ export function createKaraokeServer(options = {}) {
       if (!raw || typeof raw !== 'object') continue;
       const startTime = sanitizeText(raw.startTime, 5);
       const endTime = sanitizeText(raw.endTime, 5);
-      if (parseTimeToSeconds(startTime) === null || parseTimeToSeconds(endTime) === null) {
+      const startSec = parseTimeToSeconds(startTime);
+      const endSec = parseTimeToSeconds(endTime);
+      if (startSec === null || endSec === null || startSec === endSec) {
         continue;
       }
       const mode = VALID_MODES.has(raw.mode) ? raw.mode : 'karaoke';
@@ -430,6 +432,7 @@ export function createKaraokeServer(options = {}) {
         const prevEval = lastScheduleEval;
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
+        store.state.scheduleRuntime.waitingFromSlotId = null;
         lastScheduleEval = computeScheduleState(
           new Date(),
           store.state.schedule,
@@ -526,6 +529,9 @@ export function createKaraokeServer(options = {}) {
       let idx = -1;
       const requestedKey = sanitizeText(payload.queueKey, 40);
       if (requestedKey) {
+        if (!isValidQueueKey(requestedKey)) {
+          return ack?.({ ok: false, error: 'ไม่พบคิวของกิจกรรมที่เลือก' });
+        }
         const list = getQueueList(requestedKey);
         idx = list.findIndex((s) => s.id === songId);
         if (idx !== -1) targetList = list;
@@ -565,6 +571,9 @@ export function createKaraokeServer(options = {}) {
 
     socket.on('queue:reorder', (payload = {}, ack) => {
       const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
+      if (!isValidQueueKey(targetKey)) {
+        return ack?.({ ok: false, error: 'ไม่พบคิวของกิจกรรมที่เลือก' });
+      }
       const list = getQueueList(targetKey);
       const { fromIndex, toIndex } = payload;
       if (
@@ -586,6 +595,9 @@ export function createKaraokeServer(options = {}) {
 
     socket.on('queue:play-next', (payload = {}, ack) => {
       const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
+      if (!isValidQueueKey(targetKey)) {
+        return ack?.({ ok: false, error: 'ไม่พบคิวของกิจกรรมที่เลือก' });
+      }
       const list = getQueueList(targetKey);
       const idx = list.findIndex((s) => s.id === payload.songId);
       if (idx === -1) return ack?.({ ok: false, error: 'ไม่พบเพลงในคิว' });
@@ -598,6 +610,9 @@ export function createKaraokeServer(options = {}) {
 
     socket.on('queue:move-bottom', (payload = {}, ack) => {
       const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
+      if (!isValidQueueKey(targetKey)) {
+        return ack?.({ ok: false, error: 'ไม่พบคิวของกิจกรรมที่เลือก' });
+      }
       const list = getQueueList(targetKey);
       const idx = list.findIndex((s) => s.id === payload.songId);
       if (idx === -1) return ack?.({ ok: false, error: 'ไม่พบเพลงในคิว' });
@@ -613,6 +628,9 @@ export function createKaraokeServer(options = {}) {
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
       const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
+      if (!isValidQueueKey(targetKey)) {
+        return ack?.({ ok: false, error: 'ไม่พบคิวของกิจกรรมที่เลือก' });
+      }
       store.state.queues[targetKey] = [];
       store.save();
       broadcastState();
@@ -667,12 +685,25 @@ export function createKaraokeServer(options = {}) {
       const auth = isHostAuthorized(payload.pin, ip);
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
+      const prevEval = lastScheduleEval;
       store.state.schedule = sanitizeScheduleSlots(payload.slots);
+      store.state.scheduleRuntime.waitingForSongEnd = false;
+      store.state.scheduleRuntime.pendingSlotId = null;
+      store.state.scheduleRuntime.waitingFromSlotId = null;
       lastScheduleEval = computeScheduleState(
         new Date(),
         store.state.schedule,
         store.state.scheduleRuntime
       );
+      const prevSlotId = prevEval.activeSlot?.id || null;
+      const nextSlotId = lastScheduleEval.activeSlot?.id || null;
+      if (prevSlotId !== nextSlotId || prevEval.effectiveMode !== lastScheduleEval.effectiveMode) {
+        applyActivityQueueTransition(prevEval, lastScheduleEval);
+        io.emit('schedule:transition', {
+          mode: lastScheduleEval.effectiveMode,
+          slot: lastScheduleEval.activeSlot,
+        });
+      }
       store.save();
       broadcastState();
       ack?.({ ok: true, schedule: store.state.schedule });
@@ -690,6 +721,7 @@ export function createKaraokeServer(options = {}) {
         store.state.scheduleRuntime.overrideMode = null;
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
+        store.state.scheduleRuntime.waitingFromSlotId = null;
       }
       const prevEval = lastScheduleEval;
       lastScheduleEval = computeScheduleState(
@@ -721,6 +753,7 @@ export function createKaraokeServer(options = {}) {
       }
       store.state.scheduleRuntime.waitingForSongEnd = false;
       store.state.scheduleRuntime.pendingSlotId = null;
+      store.state.scheduleRuntime.waitingFromSlotId = null;
 
       lastScheduleEval = computeScheduleState(
         new Date(),
@@ -741,11 +774,13 @@ export function createKaraokeServer(options = {}) {
         store.state.scheduleRuntime.manualSlotId = sanitizeText(payload.slotId, 40);
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
+        store.state.scheduleRuntime.waitingFromSlotId = null;
       } else if (payload.mode === 'hold') {
         store.state.scheduleRuntime.overrideMode = 'hold';
         store.state.scheduleRuntime.holdSlotId = lastScheduleEval.activeSlot?.id || null;
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
+        store.state.scheduleRuntime.waitingFromSlotId = null;
       } else if (payload.mode === 'next_slot') {
         const target = lastScheduleEval.nextSlot;
         if (!target) return ack?.({ ok: false, error: 'ไม่มีช่วงเวลาถัดไป' });
@@ -753,6 +788,7 @@ export function createKaraokeServer(options = {}) {
         store.state.scheduleRuntime.manualSlotId = target.id;
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
+        store.state.scheduleRuntime.waitingFromSlotId = null;
       } else {
         return ack?.({ ok: false, error: 'โหมด override ไม่ถูกต้อง' });
       }
@@ -782,6 +818,7 @@ export function createKaraokeServer(options = {}) {
       store.state.scheduleRuntime.holdSlotId = null;
       store.state.scheduleRuntime.waitingForSongEnd = false;
       store.state.scheduleRuntime.pendingSlotId = null;
+      store.state.scheduleRuntime.waitingFromSlotId = null;
       const prevClearEval = lastScheduleEval;
       lastScheduleEval = computeScheduleState(
         new Date(),
@@ -806,6 +843,7 @@ export function createKaraokeServer(options = {}) {
       store.state.scheduleRuntime.extendMinutes = 0;
       store.state.scheduleRuntime.waitingForSongEnd = false;
       store.state.scheduleRuntime.pendingSlotId = null;
+      store.state.scheduleRuntime.waitingFromSlotId = null;
       const prevPresetEval = lastScheduleEval;
       lastScheduleEval = computeScheduleState(
         new Date(),
@@ -896,6 +934,7 @@ export function createKaraokeServer(options = {}) {
       if (!store.state.nowPlaying || !store.state.playerState.tvConnected) {
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
+        store.state.scheduleRuntime.waitingFromSlotId = null;
         store.save();
       } else {
         const realEval = computeScheduleState(
@@ -903,10 +942,18 @@ export function createKaraokeServer(options = {}) {
           store.state.schedule,
           store.state.scheduleRuntime
         );
+        const finishingSlot =
+          store.state.schedule.find(
+            (s) => s.id === store.state.scheduleRuntime.waitingFromSlotId
+          ) || prev.activeSlot;
         lastScheduleEval = {
           ...realEval,
           effectiveMode: 'karaoke',
+          activeSlot: finishingSlot,
+          nextSlot: realEval.activeSlot || null,
+          nextTransitionTitle: realEval.activeSlot?.title || 'โหมดเล่นเพลงอิสระ',
           waitingForSongEnd: true,
+          pendingSlotId: realEval.activeSlot?.id || null,
         };
         io.emit('schedule:tick', lastScheduleEval);
         return lastScheduleEval;
@@ -938,16 +985,19 @@ export function createKaraokeServer(options = {}) {
         prev.activeSlot?.transitionMode === 'finish_song' &&
         store.state.nowPlaying !== null &&
         store.state.playerState.tvConnected &&
-        next.effectiveMode !== 'karaoke';
+        (next.effectiveMode !== 'karaoke' || nextSlotId !== prevSlotId);
 
       if (shouldWaitForSongEnd) {
         store.state.scheduleRuntime.waitingForSongEnd = true;
         store.state.scheduleRuntime.pendingSlotId = nextSlotId;
+        store.state.scheduleRuntime.waitingFromSlotId = prevSlotId;
         store.save();
         lastScheduleEval = {
           ...next,
           effectiveMode: 'karaoke',
           activeSlot: prev.activeSlot,
+          nextSlot: next.activeSlot || null,
+          nextTransitionTitle: next.activeSlot?.title || 'โหมดเล่นเพลงอิสระ',
           waitingForSongEnd: true,
           pendingSlotId: nextSlotId,
         };
@@ -1008,7 +1058,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log('  Party Karaoke & Auto-Schedule TV พร้อมใช้งานแล้ว!');
     console.log('====================================================');
     console.log(`  จอทีวี (TV):        http://localhost:${port}/tv`);
-    console.log(`  หน้าควบคุม (Host):   http://localhost:${port}/host`);
     console.log(`  มือถือ Wi-Fi (LAN):  ${urls.lanUrl}`);
     if (urls.tailscaleUrl) {
       console.log(`  มือถือ Tailscale:    ${urls.tailscaleUrl}`);

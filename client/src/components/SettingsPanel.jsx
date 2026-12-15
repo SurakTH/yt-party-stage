@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BellRing, Check, Copy, Image as ImageIcon, RotateCcw, ShieldCheck, Sparkles, Upload, Volume2, Wifi } from 'lucide-react';
 import { QrCodeBox } from './QrCodeBox.jsx';
 import { speakThai } from '../utils/siriVoice.js';
@@ -17,11 +17,22 @@ export function SettingsPanel({
   const [copied, setCopied] = useState(false);
   const [uploadingLobbyBg, setUploadingLobbyBg] = useState(false);
 
+  useEffect(() => {
+    if (typeof state?.settings?.roomTitle === 'string') {
+      setRoomTitle(state.settings.roomTitle);
+    }
+  }, [state?.settings?.roomTitle]);
+
+  useEffect(() => {
+    if (typeof state?.settings?.customHost === 'string') {
+      setCustomHost(state.settings.customHost);
+    }
+  }, [state?.settings?.customHost]);
+
   const voice = state?.settings?.voice || {
     enabled: true,
     announceWarnings: true,
     announceCountdown10: true,
-    announceNextSong: false,
   };
   const joinUrl = state?.network?.activeUrl || window.location.origin;
 
@@ -126,7 +137,7 @@ export function SettingsPanel({
             }
           >
             <BellRing size={16} color="var(--champagne)" />
-            ลองฟังเสียงสิริ
+            ลองฟังเสียงสิริ (เครื่องนี้)
           </button>
           {triggerTestCountdown && (
             <button

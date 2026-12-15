@@ -29,7 +29,7 @@ export function formatSecondsHMS(totalSec) {
  * Checks whether nowSec falls inside [startSec, endSec), supporting midnight crossing.
  */
 export function isTimeInRange(nowSec, startSec, endSec) {
-  if (startSec === endSec) return true;
+  if (startSec === endSec) return false;
   if (startSec < endSec) {
     return nowSec >= startSec && nowSec < endSec;
   }
@@ -96,7 +96,7 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
       startSec: parseTimeToSeconds(s.startTime),
       endSec: parseTimeToSeconds(s.endTime),
     }))
-    .filter((s) => s.startSec !== null && s.endSec !== null);
+    .filter((s) => s.startSec !== null && s.endSec !== null && s.startSec !== s.endSec);
 
   if (runtime.enabled === false) {
     return {
@@ -106,6 +106,7 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
       effectiveMode: 'karaoke',
       activeSlot: null,
       nextSlot: null,
+      nextTransitionTitle: null,
       remainingSeconds: null,
       secondsUntilNext: null,
       warningLevel: null,
@@ -130,6 +131,7 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
         effectiveMode: manualSlot.mode || 'karaoke',
         activeSlot: manualSlot,
         nextSlot: null,
+        nextTransitionTitle: null,
         remainingSeconds: null,
         secondsUntilNext: null,
         warningLevel: null,
@@ -154,6 +156,7 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
       effectiveMode: heldSlot?.mode || 'karaoke',
       activeSlot: heldSlot,
       nextSlot: null,
+      nextTransitionTitle: null,
       remainingSeconds: null,
       secondsUntilNext: null,
       warningLevel: null,
@@ -213,6 +216,16 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
     warningLevel = computeWarningLevel(secondsUntilNext);
   }
 
+  let nextTransitionTitle = null;
+  if (activeSlot) {
+    const effectiveEndSec = (activeSlot.endSec + extraSeconds) % DAY_SECONDS;
+    const adjacentNextSlot =
+      parsedSlots.find((s) => s.id !== activeSlot.id && s.startSec === effectiveEndSec) || null;
+    nextTransitionTitle = adjacentNextSlot ? adjacentNextSlot.title : 'โหมดเล่นเพลงอิสระ';
+  } else if (nextSlot) {
+    nextTransitionTitle = nextSlot.title;
+  }
+
   return {
     nowIso: nowDate.toISOString(),
     nowClock,
@@ -220,6 +233,7 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
     effectiveMode: activeSlot ? activeSlot.mode : 'karaoke',
     activeSlot,
     nextSlot,
+    nextTransitionTitle,
     remainingSeconds,
     secondsUntilNext,
     warningLevel,

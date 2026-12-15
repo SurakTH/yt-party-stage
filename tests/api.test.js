@@ -238,3 +238,127 @@ test('Localhost auto-unlocks Mac Host controls without requiring PIN', async () 
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Audit fixes: invalid queueKey rejected, schedule:save transitions immediately, and karaoke->karaoke finish_song waits', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-audit-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: true,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const tv = createClient(baseUrl, { transports: ['websocket'] });
+
+  try {
+    await new Promise((r) => tv.on('connect', r));
+    tv.emit('tv:register');
+    await new Promise((r) => setTimeout(r, 50));
+
+    // 1. Reject invalid queueKey on all queue mutation events
+    const badReorder = await emitWithAck(tv, 'queue:reorder', {
+      fromIndex: 0,
+      toIndex: 1,
+      queueKey: 'nonexistent-slot',
+    });
+    assert.equal(badReorder.ok, false);
+
+    const badPlayNext = await emitWithAck(tv, 'queue:play-next', {
+      songId: 'x',
+      queueKey: 'nonexistent-slot',
+    });
+    assert.equal(badPlayNext.ok, false);
+
+    const badMoveBottom = await emitWithAck(tv, 'queue:move-bottom', {
+      songId: 'x',
+      queueKey: 'nonexistent-slot',
+    });
+    assert.equal(badMoveBottom.ok, false);
+
+    const badClear = await emitWithAck(tv, 'queue:clear', {
+      queueKey: 'nonexistent-slot',
+    });
+    assert.equal(badClear.ok, false);
+
+    // 2. schedule:save filters out equal startTime/endTime and activates matching slot immediately
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const start1 = new Date(now.getTime() - 10 * 60000);
+    const end1 = new Date(now.getTime() + 10 * 60000);
+    const start2 = new Date(end1.getTime());
+    const end2 = new Date(end1.getTime() + 20 * 60000);
+
+    await emitWithAck(tv, 'schedule:toggle-enabled', { enabled: true });
+    const saveRes = await emitWithAck(tv, 'schedule:save', {
+      slots: [
+        {
+          id: 'slot-zero',
+          title: 'Invalid Zero',
+          startTime: '12:00',
+          endTime: '12:00',
+          mode: 'karaoke',
+          enabled: true,
+        },
+        {
+          id: 'slot-k1',
+          title: 'Karaoke Round 1',
+          startTime: hhmm(start1),
+          endTime: hhmm(end1),
+          mode: 'karaoke',
+          transitionMode: 'finish_song',
+          enabled: true,
+        },
+        {
+          id: 'slot-k2',
+          title: 'Karaoke Round 2',
+          startTime: hhmm(start2),
+          endTime: hhmm(end2),
+          mode: 'karaoke',
+          transitionMode: 'hard_cut',
+          enabled: true,
+        },
+      ],
+    });
+    assert.equal(saveRes.ok, true);
+    assert.equal(saveRes.schedule.length, 2);
+
+    // Add song to slot-k1 (nowPlaying) and slot-k2 (pre-queued)
+    await emitWithAck(tv, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Round 1 Song',
+      queueKey: 'slot-k1',
+    });
+    await emitWithAck(tv, 'queue:add', {
+      videoId: 'kJQP7kiw5Fk',
+      title: 'Round 2 Song',
+      queueKey: 'slot-k2',
+    });
+    assert.equal(srv.store.state.nowPlaying.title, 'Round 1 Song');
+
+    // 3. Advance time into slot-k2: finish_song on karaoke->karaoke must wait!
+    const evalWaiting = srv.runSchedulerTick(new Date(start2.getTime() + 5000));
+    assert.equal(evalWaiting.waitingForSongEnd, true);
+    assert.equal(evalWaiting.activeSlot.id, 'slot-k1');
+    assert.equal(evalWaiting.nextTransitionTitle, 'Karaoke Round 2');
+    assert.equal(srv.store.state.nowPlaying.title, 'Round 1 Song');
+
+    // Subsequent tick while waiting preserves finishing slot & nextTransitionTitle
+    const evalWaiting2 = srv.runSchedulerTick(new Date(start2.getTime() + 6000));
+    assert.equal(evalWaiting2.waitingForSongEnd, true);
+    assert.equal(evalWaiting2.activeSlot.id, 'slot-k1');
+    assert.equal(evalWaiting2.nextTransitionTitle, 'Karaoke Round 2');
+
+    // Mock clock or check tv:song-ended behavior: when tv:song-ended fires, waitingForSongEnd clears
+    tv.emit('tv:song-ended', { videoId: 'dQw4w9WgXcQ' });
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(srv.store.state.scheduleRuntime.waitingForSongEnd, false);
+  } finally {
+    tv.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

@@ -23,6 +23,10 @@ function loadYouTubeIframeApi() {
   return ytApiPromise;
 }
 
+function getEffectiveVolume(volume, ducked) {
+  return ducked ? Math.min(volume, 25) : volume;
+}
+
 export function YouTubeStage({
   videoId,
   isPlaying = true,
@@ -43,6 +47,7 @@ export function YouTubeStage({
     videoId,
     isPlaying,
     volume,
+    ducked,
     playbackNonce,
     isLive,
     onEnded,
@@ -53,6 +58,7 @@ export function YouTubeStage({
     videoId,
     isPlaying,
     volume,
+    ducked,
     playbackNonce,
     isLive,
     onEnded,
@@ -110,7 +116,7 @@ export function YouTubeStage({
         host: 'https://www.youtube.com',
         videoId: initialVideoId,
         playerVars: {
-          autoplay: 1,
+          autoplay: latestPropsRef.current.isPlaying ? 1 : 0,
           controls: 1,
           enablejsapi: 1,
           rel: 0,
@@ -124,13 +130,18 @@ export function YouTubeStage({
             if (destroyed) return;
             readyRef.current = true;
             const latest = latestPropsRef.current;
-            e.target.setVolume(latest.volume);
+            e.target.setVolume(getEffectiveVolume(latest.volume, latest.ducked));
 
             if (latest.videoId && latest.videoId !== initialVideoId) {
               currentVideoRef.current = latest.videoId;
               currentNonceRef.current = latest.playbackNonce;
-              e.target.loadVideoById(latest.videoId);
-              if (latest.isPlaying) armAutoplayWatchdog(e.target);
+              if (latest.isPlaying) {
+                e.target.loadVideoById(latest.videoId);
+                armAutoplayWatchdog(e.target);
+              } else {
+                clearWatchdog();
+                e.target.cueVideoById(latest.videoId);
+              }
               return;
             }
 
@@ -138,6 +149,7 @@ export function YouTubeStage({
               e.target.playVideo();
               armAutoplayWatchdog(e.target);
             } else {
+              clearWatchdog();
               e.target.pauseVideo();
             }
           },
@@ -195,9 +207,12 @@ export function YouTubeStage({
     ) {
       currentVideoRef.current = videoId;
       currentNonceRef.current = playbackNonce;
-      player.loadVideoById(videoId);
       if (isPlaying) {
+        player.loadVideoById(videoId);
         armAutoplayWatchdog(player);
+      } else {
+        clearWatchdog();
+        player.cueVideoById(videoId);
       }
     }
   }, [videoId, playbackNonce, isPlaying]);
@@ -224,8 +239,7 @@ export function YouTubeStage({
     const player = playerRef.current;
     if (!player || !readyRef.current) return;
     try {
-      const effectiveVol = ducked ? Math.min(volume, 25) : volume;
-      player.setVolume(effectiveVol);
+      player.setVolume(getEffectiveVolume(volume, ducked));
     } catch {
       // ignore
     }
@@ -236,7 +250,9 @@ export function YouTubeStage({
     if (!player) return;
     try {
       player.unMute();
-      player.setVolume(latestPropsRef.current.volume);
+      player.setVolume(
+        getEffectiveVolume(latestPropsRef.current.volume, latestPropsRef.current.ducked)
+      );
       player.playVideo();
       setNeedsUnmute(false);
     } catch {

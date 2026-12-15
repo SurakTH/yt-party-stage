@@ -30,10 +30,16 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const [pinVerified, setPinVerified] = useState(false);
   const [isLocalHost, setIsLocalHost] = useState(false);
 
+  const toastTimerRef = useRef(null);
+
   const showToast = useCallback((msg) => {
     setToast(msg);
-    setTimeout(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
+      toastTimerRef.current = null;
     }, 3200);
   }, []);
 
@@ -266,6 +272,14 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     socketRef.current?.emit('tv:toggle-qr');
   }, []);
 
+  const clearTestCountdownEvent = useCallback(() => {
+    setTestCountdownEvent(null);
+  }, []);
+
+  const clearTransitionEvent = useCallback(() => {
+    setTransitionEvent(null);
+  }, []);
+
   return {
     connected,
     state,
@@ -273,9 +287,9 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     toast,
     showToast,
     testCountdownEvent,
-    clearTestCountdownEvent: () => setTestCountdownEvent(null),
+    clearTestCountdownEvent,
     transitionEvent,
-    clearTransitionEvent: () => setTransitionEvent(null),
+    clearTransitionEvent,
     clientId,
     singerName,
     setSingerName,

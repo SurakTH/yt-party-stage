@@ -141,6 +141,12 @@ export function RemotePage({ defaultTab = 'search' }) {
       : state?.schedule?.find((s) => s.id === selectedQueueKey)?.title || 'กิจกรรม';
 
   const currentVolume = state?.playerState?.volume ?? 85;
+  const prevVolumeRef = useRef(currentVolume > 0 ? currentVolume : 85);
+  useEffect(() => {
+    if (currentVolume > 0) {
+      prevVolumeRef.current = currentVolume;
+    }
+  }, [currentVolume]);
 
   return (
     <>
@@ -230,7 +236,10 @@ export function RemotePage({ defaultTab = 'search' }) {
               type="button"
               className="btn-secondary"
               style={{ minHeight: 38, padding: '6px 12px', fontSize: 'var(--text-sm)' }}
-              onClick={() => setShowNameModal((v) => !v)}
+              onClick={() => {
+                setShowPinModal(false);
+                setShowNameModal((v) => !v);
+              }}
             >
               <User size={14} color="var(--champagne)" />
               {singerName.trim() || 'ไม่ระบุตัวตน'}
@@ -246,6 +255,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                   logoutHost();
                   showToast('ล็อกโหมด Host แล้ว');
                 } else {
+                  setShowNameModal(false);
                   setShowPinModal((v) => !v);
                 }
               }}
@@ -376,6 +386,20 @@ export function RemotePage({ defaultTab = 'search' }) {
                               {song.singerName}
                               {song.durationText ? ` • ${song.durationText}` : ''}
                             </div>
+                            {song.siriMessage && (
+                              <div
+                                style={{
+                                  fontSize: '0.75rem',
+                                  color: 'var(--champagne)',
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  marginTop: 2,
+                                }}
+                              >
+                                ฝากสิริ: "{song.siriMessage}"
+                              </div>
+                            )}
                           </div>
                           {canDelete && (
                             <button
@@ -534,7 +558,12 @@ export function RemotePage({ defaultTab = 'search' }) {
                   type="button"
                   className="btn-icon"
                   style={{ width: 38, height: 38 }}
-                  onClick={() => sendPlayerCmd('volume', currentVolume > 0 ? 0 : 85)}
+                  onClick={() =>
+                    sendPlayerCmd(
+                      'volume',
+                      currentVolume > 0 ? 0 : prevVolumeRef.current || 85
+                    )
+                  }
                   title={currentVolume > 0 ? 'ปิดเสียง' : 'เปิดเสียง'}
                 >
                   {currentVolume > 0 ? <Volume2 size={17} /> : <VolumeX size={17} color="var(--crimson)" />}

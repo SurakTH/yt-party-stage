@@ -163,10 +163,10 @@ export function TvPage() {
     }
   }, [drawer, activeQueueKey]);
 
-  // Clear embedError when song changes
+  // Clear embedError when song or live video changes
   useEffect(() => {
     setEmbedError(null);
-  }, [nowPlaying?.videoId, nowPlaying?.id, effectiveMode]);
+  }, [nowPlaying?.videoId, nowPlaying?.id, effectiveMode, activeSlot?.id, activeSlot?.youtubeVideoId]);
 
   // Big Center-Screen Pop-up + Dimmer + 25% Ducking (Karaoke Songs & YouTube Live/Linked Videos)
   useEffect(() => {
@@ -331,9 +331,17 @@ export function TvPage() {
     activityPausedForSiri,
   ]);
 
-  // Auto-skip countdown for unembeddable video when queue has next song
+  // Auto-skip countdown for unembeddable karaoke video when queue has next song
   useEffect(() => {
-    if (!embedError || embedError.cancelled || activeQueue.length === 0) return;
+    if (
+      !embedError ||
+      embedError.cancelled ||
+      embedError.isLive ||
+      effectiveMode !== 'karaoke' ||
+      activeQueue.length === 0
+    ) {
+      return;
+    }
     if (embedError.autoSkipLeft <= 0) {
       sendPlayerCmd('skip');
       setEmbedError(null);
@@ -345,7 +353,7 @@ export function TvPage() {
       );
     }, 1000);
     return () => clearTimeout(t);
-  }, [embedError, activeQueue.length, sendPlayerCmd]);
+  }, [embedError, effectiveMode, activeQueue.length, sendPlayerCmd]);
 
   // Siri: Announce 5min / 1min warnings & 10s real countdown
   const countdownRemaining =
@@ -360,16 +368,18 @@ export function TvPage() {
     countdownRemaining <= 10;
 
   useEffect(() => {
-    if (!voiceCfg.enabled || !scheduleState?.enabled) return;
+    const { voiceCfg: vCfg } = latestRef.current;
+    if (!vCfg.enabled || !scheduleState?.enabled) return;
     const level = scheduleState?.warningLevel;
-    const targetTitle = nextSlot?.title || 'ช่วงเวลาถัดไป';
-    const warnKey = `${level}:${nextSlot?.id || ''}`;
+    const targetTitle =
+      scheduleState?.nextTransitionTitle || nextSlot?.title || 'ช่วงเวลาถัดไป';
+    const warnKey = `${level}:${targetTitle}`;
 
-    if ((level === '5min' || level === '1min') && voiceCfg.announceWarnings) {
+    if ((level === '5min' || level === '1min') && vCfg.announceWarnings) {
       if (lastSpokenWarningRef.current !== warnKey) {
         lastSpokenWarningRef.current = warnKey;
         const minsText = level === '5min' ? '5 นาที' : '1 นาที';
-        speakThai(`อีก ${minsText} จะเข้าสู่ช่วง ${targetTitle} ค่ะ`, {
+        speakThai(`อีก ${minsText} จะเข้าสู่ ${targetTitle} ค่ะ`, {
           chime: 'notice',
           onStart: () => setSiriDucking(true),
           onEnd: () => setSiriDucking(false),
@@ -379,16 +389,23 @@ export function TvPage() {
       lastSpokenWarningRef.current = '';
       lastSpokenDigitRef.current = null;
     }
-  }, [scheduleState?.warningLevel, scheduleState?.enabled, nextSlot?.id, nextSlot?.title, voiceCfg]);
+  }, [
+    scheduleState?.warningLevel,
+    scheduleState?.enabled,
+    scheduleState?.nextTransitionTitle,
+    nextSlot?.title,
+  ]);
 
   useEffect(() => {
-    if (!voiceCfg.enabled || !voiceCfg.announceCountdown10 || !isRealCountdown10) return;
+    const { voiceCfg: vCfg } = latestRef.current;
+    if (!vCfg.enabled || !vCfg.announceCountdown10 || !isRealCountdown10) return;
     if (lastSpokenDigitRef.current === countdownRemaining) return;
     lastSpokenDigitRef.current = countdownRemaining;
 
     if (countdownRemaining === 10) {
-      const targetTitle = nextSlot?.title || 'ช่วงเวลาใหม่';
-      speakThai(`สิบวินาทีสุดท้าย ก่อนเข้าสู่ช่วง ${targetTitle}`, {
+      const targetTitle =
+        scheduleState?.nextTransitionTitle || nextSlot?.title || 'ช่วงเวลาใหม่';
+      speakThai(`สิบวินาทีสุดท้าย ก่อนเข้าสู่ ${targetTitle}`, {
         chime: 'tick',
         rate: 1.05,
         onStart: () => setSiriDucking(true),
@@ -400,7 +417,12 @@ export function TvPage() {
         onEnd: () => setSiriDucking(false),
       });
     }
-  }, [isRealCountdown10, countdownRemaining, nextSlot?.title, voiceCfg]);
+  }, [
+    isRealCountdown10,
+    countdownRemaining,
+    scheduleState?.nextTransitionTitle,
+    nextSlot?.title,
+  ]);
 
   // Handle Test 10s Countdown triggered from Settings
   useEffect(() => {
@@ -423,7 +445,8 @@ export function TvPage() {
       return;
     }
 
-    if (voiceCfg.enabled && voiceCfg.announceCountdown10) {
+    const { voiceCfg: vCfg } = latestRef.current;
+    if (vCfg.enabled && vCfg.announceCountdown10) {
       if (testCountdown.seconds === 10) {
         speakThai(`สิบวินาทีสุดท้าย ก่อนเข้าสู่ช่วง ${testCountdown.title}`, {
           chime: 'tick',
@@ -445,7 +468,7 @@ export function TvPage() {
       );
     }, 1000);
     return () => clearTimeout(t);
-  }, [testCountdown, voiceCfg]);
+  }, [testCountdown]);
 
   // Handle Real Schedule Transition Welcome Splash + PAUSE playback until Siri finishes
   useEffect(() => {
@@ -480,7 +503,10 @@ export function TvPage() {
     let cancelSpeech = () => {};
     const { voiceCfg: vCfg } = latestRef.current;
 
-    if (vCfg.enabled && vCfg.announceCountdown10) {
+    if (
+      vCfg.enabled &&
+      (vCfg.announceCountdown10 || vCfg.announceWarnings || Boolean(welcomeSplash.siriMessage))
+    ) {
       const text = `เข้าสู่ช่วง ${welcomeSplash.title} แล้วค่ะ${
         welcomeSplash.siriMessage ? ` ${welcomeSplash.siriMessage}` : ''
       }`;
@@ -565,13 +591,15 @@ export function TvPage() {
   ]);
 
   const warningBannerText = useMemo(() => {
-    if (scheduleState?.waitingForSongEnd && nextSlot) {
-      return `จบเพลงนี้แล้วจะเข้าสู่: ${nextSlot.title}`;
+    if (scheduleState?.waitingForSongEnd) {
+      const targetName =
+        scheduleState?.nextTransitionTitle || nextSlot?.title || 'โหมดเล่นเพลงอิสระ';
+      return `จบเพลงนี้แล้วจะเข้าสู่: ${targetName}`;
     }
     const level = scheduleState?.warningLevel;
     if (level !== '5min' && level !== '1min') return null;
     const secs = countdownRemaining ?? 0;
-    const targetName = nextSlot?.title || 'ช่วงถัดไป';
+    const targetName = scheduleState?.nextTransitionTitle || nextSlot?.title || 'ช่วงถัดไป';
     return `อีก ${formatTimer(secs)} จะเข้าสู่: ${targetName}`;
   }, [scheduleState, nextSlot, countdownRemaining]);
 
@@ -584,15 +612,29 @@ export function TvPage() {
   }
 
   const handleYouTubeError = (errInfo) => {
-    const vid = errInfo?.videoId || nowPlaying?.videoId || '';
+    const vid =
+      errInfo?.videoId ||
+      (effectiveMode === 'youtube_live' ? activeSlot?.youtubeVideoId : nowPlaying?.videoId) ||
+      '';
     const code = errInfo?.code || 150;
     emitTvSongError(vid, code);
     if (effectiveMode === 'karaoke') {
       setEmbedError({
         videoId: vid,
         code,
+        isLive: false,
+        title: nowPlaying?.title || '',
         autoSkipLeft: 5,
         cancelled: false,
+      });
+    } else if (effectiveMode === 'youtube_live') {
+      setEmbedError({
+        videoId: vid,
+        code,
+        isLive: true,
+        title: activeSlot?.title || 'ไลฟ์สด / คลิปพิเศษ',
+        autoSkipLeft: 0,
+        cancelled: true,
       });
     }
   };
@@ -740,6 +782,19 @@ export function TvPage() {
                               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
                                 {song.singerName}
                               </div>
+                              {song.siriMessage && (
+                                <div
+                                  style={{
+                                    fontSize: '0.75rem',
+                                    color: 'var(--champagne)',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  🎙️ "{song.siriMessage}"
+                                </div>
+                              )}
                             </div>
                           </div>
                           <div className="queue-actions-row">
@@ -824,7 +879,7 @@ export function TvPage() {
     : isRealCountdown10
       ? {
           seconds: countdownRemaining,
-          title: nextSlot?.title || 'ช่วงเวลาใหม่',
+          title: scheduleState?.nextTransitionTitle || nextSlot?.title || 'ช่วงเวลาใหม่',
           isTest: false,
         }
       : null;
@@ -851,51 +906,6 @@ export function TvPage() {
         >
           <FireworksCanvas active={true} intense={false} />
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
-
-          {songPopup && (
-            <div className="song-popup-card" role="status">
-              <img
-                src={songPopup.thumbnail}
-                alt=""
-                width={112}
-                height={66}
-                style={{ borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
-              />
-              <div style={{ minWidth: 0 }}>
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    color: 'var(--champagne-bright)',
-                    marginBottom: 2,
-                  }}
-                >
-                  <Sparkles size={14} />
-                  เพลงถัดไปมาแล้ว!
-                </div>
-                <div
-                  className="font-display"
-                  style={{
-                    fontWeight: 700,
-                    fontSize: '1.05rem',
-                    lineHeight: 1.25,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {songPopup.title}
-                </div>
-                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
-                  ขอโดย: <strong>{songPopup.singerName}</strong>
-                </div>
-              </div>
-            </div>
-          )}
           <div style={{ maxWidth: 880, position: 'relative', zIndex: 5 }}>
             <h1
               className="font-display"
@@ -999,10 +1009,55 @@ export function TvPage() {
                 </span>
               </div>
               {scheduleState?.remainingSeconds !== null && (
-                <span className="tabular" style={{ color: 'var(--text-mist)', paddingRight: 380 }}>
+                <span
+                  className="tabular"
+                  style={{
+                    color: 'var(--text-mist)',
+                    paddingRight: 'clamp(200px, 24vw, 380px)',
+                  }}
+                >
                   เหลือ {formatTimer(scheduleState.remainingSeconds)}
                 </span>
               )}
+            </div>
+          )}
+          {embedError && (
+            <div
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 48,
+                display: 'grid',
+                placeItems: 'center',
+                background: 'rgba(6,9,22,0.85)',
+                padding: 24,
+              }}
+            >
+              <div className="surface-panel" style={{ maxWidth: 480, textAlign: 'center' }}>
+                <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
+                  คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube
+                </h2>
+                <p style={{ color: 'var(--text-mist)', margin: '0 0 20px' }}>
+                  {embedError.title || activeSlot.title}
+                </p>
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <a
+                    href={`https://www.youtube.com/watch?v=${embedError.videoId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-primary"
+                  >
+                    เปิดดูบน YouTube <ExternalLink size={16} />
+                  </a>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setEmbedError(null)}
+                  >
+                    ปิดข้อความ
+                  </button>
+                </div>
+              </div>
             </div>
           )}
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
@@ -1060,7 +1115,7 @@ export function TvPage() {
                 flexShrink: 0,
                 fontSize: 'var(--text-sm)',
                 color: 'var(--text-mist)',
-                paddingRight: 400,
+                paddingRight: 'clamp(220px, 26vw, 390px)',
               }}
             >
               {nextSong ? (
@@ -1097,51 +1152,6 @@ export function TvPage() {
           </div>
 
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
-
-          {songPopup && (
-            <div className="song-popup-card" role="status">
-              <img
-                src={songPopup.thumbnail}
-                alt=""
-                width={112}
-                height={66}
-                style={{ borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
-              />
-              <div style={{ minWidth: 0 }}>
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    color: 'var(--champagne-bright)',
-                    marginBottom: 2,
-                  }}
-                >
-                  <Sparkles size={14} />
-                  เพลงถัดไปมาแล้ว!
-                </div>
-                <div
-                  className="font-display"
-                  style={{
-                    fontWeight: 700,
-                    fontSize: '1.05rem',
-                    lineHeight: 1.25,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {songPopup.title}
-                </div>
-                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
-                  ขอโดย: <strong>{songPopup.singerName}</strong>
-                </div>
-              </div>
-            </div>
-          )}
 
           {embedError && (
             <div
@@ -1222,51 +1232,6 @@ export function TvPage() {
         >
           <FireworksCanvas active={state.settings.lobbyFireworks !== false} intense={false} />
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
-
-          {songPopup && (
-            <div className="song-popup-card" role="status">
-              <img
-                src={songPopup.thumbnail}
-                alt=""
-                width={112}
-                height={66}
-                style={{ borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
-              />
-              <div style={{ minWidth: 0 }}>
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    color: 'var(--champagne-bright)',
-                    marginBottom: 2,
-                  }}
-                >
-                  <Sparkles size={14} />
-                  เพลงถัดไปมาแล้ว!
-                </div>
-                <div
-                  className="font-display"
-                  style={{
-                    fontWeight: 700,
-                    fontSize: '1.05rem',
-                    lineHeight: 1.25,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {songPopup.title}
-                </div>
-                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
-                  ขอโดย: <strong>{songPopup.singerName}</strong>
-                </div>
-              </div>
-            </div>
-          )}
 
           <div
             style={{
