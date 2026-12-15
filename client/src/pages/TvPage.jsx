@@ -1,16 +1,29 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  CalendarClock,
   Clock,
   ExternalLink,
+  ListMusic,
   Maximize2,
   Minimize2,
   Music2,
+  Pause,
+  Play,
   QrCode,
   Radio,
-  SlidersHorizontal,
+  RotateCcw,
+  Settings,
+  SkipForward,
+  Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
 import { QrCodeBox } from '../components/QrCodeBox.jsx';
+import { SchedulePanel } from '../components/SchedulePanel.jsx';
+import { SettingsPanel } from '../components/SettingsPanel.jsx';
+import { SongSearchBox } from '../components/SongSearchBox.jsx';
 import { YouTubeStage } from '../components/YouTubeStage.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
 
@@ -40,26 +53,64 @@ export function TvPage() {
     connected,
     state,
     scheduleState,
-    tvErrorNotice,
+    toast,
+    showToast,
+    hostPin,
+    addSong,
+    removeSong,
+    reorderQueue,
+    playNext,
+    clearQueue,
     sendPlayerCmd,
+    saveSchedule,
+    toggleScheduleEnabled,
+    extendSchedule,
+    overrideSchedule,
+    clearOverride,
+    loadPreset,
+    updateSettings,
+    verifyPin,
     emitTvSongEnded,
     emitTvSongError,
     emitTvToggleQr,
   } = useKaraokeSocket({ isTv: true });
 
-  const [audioUnlocked, setAudioUnlocked] = useState(false);
+  const [drawer, setDrawer] = useState(null); // null | 'queue' | 'schedule' | 'settings'
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [liveBadgeVisible, setLiveBadgeVisible] = useState(true);
+  const [embedError, setEmbedError] = useState(null); // { videoId, code, autoSkipLeft, cancelled }
 
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
   const activeSlot = scheduleState?.activeSlot || null;
   const nextSlot = scheduleState?.nextSlot || null;
   const nowPlaying = state?.nowPlaying || null;
-  const nextSong = state?.queue?.[0] || null;
+  const queue = state?.queue || [];
+  const nextSong = queue[0] || null;
   const showQrOnTv = Boolean(state?.playerState?.showQrOnTv);
   const joinUrl = state?.network?.activeUrl || window.location.origin;
 
-  // Auto-hide minimal label in youtube_live mode after 6 seconds
+  // Clear embedError whenever the current song changes
+  useEffect(() => {
+    setEmbedError(null);
+  }, [nowPlaying?.videoId, nowPlaying?.id, effectiveMode]);
+
+  // Countdown auto-skip ONLY when there is a next song and user didn't cancel
+  useEffect(() => {
+    if (!embedError || embedError.cancelled || queue.length === 0) return;
+    if (embedError.autoSkipLeft <= 0) {
+      sendPlayerCmd('skip');
+      setEmbedError(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      setEmbedError((prev) =>
+        prev ? { ...prev, autoSkipLeft: prev.autoSkipLeft - 1 } : null
+      );
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [embedError, queue.length, sendPlayerCmd]);
+
+  // Auto-hide minimal label in youtube_live mode after 6s
   useEffect(() => {
     if (effectiveMode !== 'youtube_live') return;
     setLiveBadgeVisible(true);
@@ -67,7 +118,6 @@ export function TvPage() {
     return () => clearTimeout(t);
   }, [effectiveMode, activeSlot?.id, activeSlot?.youtubeVideoId]);
 
-  // Fullscreen state listener
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
@@ -82,12 +132,14 @@ export function TvPage() {
     }
   };
 
-  // Keyboard shortcuts: Q = Toggle QR, F = Fullscreen, Space = Play/Pause, N = Next
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       const key = e.key.toLowerCase();
-      if (key === 'q') {
+      if (key === 'escape' && drawer) {
+        setDrawer(null);
+      } else if (key === 'q') {
         e.preventDefault();
         emitTvToggleQr();
       } else if (key === 'f') {
@@ -104,6 +156,7 @@ export function TvPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    drawer,
     emitTvToggleQr,
     effectiveMode,
     nowPlaying,
@@ -120,479 +173,619 @@ export function TvPage() {
     const secs =
       scheduleState?.remainingSeconds ?? scheduleState?.secondsUntilNext ?? 0;
     const targetName = nextSlot?.title || 'ช่วงถัดไป';
-    if (level === '10sec' || level === '1min' || level === '5min') {
-      return `อีก ${formatTimer(secs)} จะเปลี่ยนไป: ${targetName}`;
-    }
-    return null;
+    return `อีก ${formatTimer(secs)} จะเปลี่ยนไป: ${targetName}`;
   }, [scheduleState, nextSlot]);
 
   if (!state) {
     return (
-      <div
-        className="tv-root"
-        style={{ display: 'grid', placeItems: 'center', textAlign: 'center', padding: 24 }}
-      >
-        <p style={{ color: 'var(--text-muted)' }}>กำลังเชื่อมต่อจอทีวี...</p>
+      <div className="tv-root" style={{ display: 'grid', placeItems: 'center' }}>
+        <p style={{ color: 'var(--text-muted)' }}>กำลังเปิดเวที...</p>
       </div>
     );
   }
 
-  // Initial audio unlock overlay so browser allows autoplay with sound
-  if (!audioUnlocked) {
+  const handleYouTubeError = (errInfo) => {
+    const vid = errInfo?.videoId || nowPlaying?.videoId || '';
+    const code = errInfo?.code || 150;
+    emitTvSongError(vid, code);
+    if (effectiveMode === 'karaoke') {
+      setEmbedError({
+        videoId: vid,
+        code,
+        autoSkipLeft: 5,
+        cancelled: false,
+      });
+    }
+  };
+
+  const dockProps = {
+    queueCount: queue.length,
+    showQr: showQrOnTv,
+    isFullscreen,
+    drawer,
+    alwaysVisible: Boolean(drawer || !nowPlaying || effectiveMode !== 'karaoke'),
+    onOpenDrawer: (name) => setDrawer((curr) => (curr === name ? null : name)),
+    onToggleQr: emitTvToggleQr,
+    onToggleFs: toggleFullscreen,
+  };
+
+  const renderDrawer = () => {
+    if (!drawer) return null;
     return (
-      <div
-        className="tv-root"
-        style={{
-          display: 'grid',
-          placeItems: 'center',
-          padding: 32,
-          background:
-            'radial-gradient(circle at 50% 30%, rgba(245,166,35,0.14), transparent 55%), var(--bg-stage)',
-        }}
-      >
-        <div style={{ maxWidth: 520, textAlign: 'center' }}>
-          <h1 style={{ fontSize: '2.25rem', fontWeight: 700, margin: '0 0 12px' }}>
-            {state.settings.roomTitle}
-          </h1>
-          <p style={{ color: 'var(--text-muted)', margin: '0 0 28px', fontSize: '1.05rem' }}>
-            กดปุ่มด้านล่าง 1 ครั้งเพื่อเปิดเสียงอัตโนมัติ สำหรับเล่นเพลง YouTube
-            และสลับหน้าจอตามตารางเวลาตลอดงาน
-          </p>
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button
-              className="btn-primary"
-              style={{ padding: '14px 28px', fontSize: '1.05rem' }}
-              onClick={() => {
-                setAudioUnlocked(true);
-                document.documentElement.requestFullscreen?.().catch(() => {});
-              }}
-            >
-              <Volume2 size={20} />
-              เริ่มเปิดจอและเปิดเสียง (เต็มจอ)
+      <>
+        <div className="drawer-backdrop" onClick={() => setDrawer(null)} />
+        <aside className="drawer-panel" aria-label="แผงควบคุม">
+          <div className="drawer-header">
+            <strong style={{ fontSize: 'var(--text-lg)' }}>
+              {drawer === 'queue'
+                ? 'คิวเพลง & ค้นหา'
+                : drawer === 'schedule'
+                  ? 'ตั้งเวลาอัตโนมัติ'
+                  : 'ตั้งค่าห้อง & เครือข่าย'}
+            </strong>
+            <button className="btn-icon" onClick={() => setDrawer(null)} aria-label="ปิด">
+              <X size={18} />
             </button>
-            <button
-              className="btn-secondary"
-              style={{ padding: '14px 20px' }}
-              onClick={() => setAudioUnlocked(true)}
-            >
-              เปิดแบบไม่เต็มจอ
-            </button>
-          </div>
-          <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', marginTop: 24 }}>
-            คีย์ลัดบนจอทีวี: กด Q เปิด/ปิด QR • กด F เต็มจอ • Space เล่น/หยุด • N ข้ามเพลง
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // Custom Screen Mode
-  if (effectiveMode === 'custom_screen' && activeSlot) {
-    const customCountdownSec =
-      activeSlot.countdownMode === 'slot_end'
-        ? scheduleState?.remainingSeconds
-        : activeSlot.countdownMode === 'target'
-          ? getTargetCountdownSeconds(
-              scheduleState?.nowClock,
-              activeSlot.countdownTargetTime
-            )
-          : null;
-
-    return (
-      <div
-        className="tv-root"
-        style={{
-          display: 'grid',
-          placeItems: 'center',
-          textAlign: 'center',
-          padding: 48,
-          backgroundImage: activeSlot.screenBgImage
-            ? `linear-gradient(180deg, rgba(11,11,15,0.58), rgba(11,11,15,0.78)), url(${activeSlot.screenBgImage})`
-            : 'radial-gradient(circle at 50% 35%, rgba(245,166,35,0.16), transparent 60%), linear-gradient(180deg, #0B0B0F 0%, #14151D 100%)',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-        }}
-      >
-        {warningText && <div className="tv-warning-banner tabular">{warningText}</div>}
-
-        <div style={{ maxWidth: 860 }}>
-          <h1
-            style={{
-              fontSize: 'clamp(2.5rem, 6vw, 4.75rem)',
-              fontWeight: 700,
-              letterSpacing: '-0.02em',
-              margin: '0 0 16px',
-              lineHeight: 1.1,
-            }}
-          >
-            {activeSlot.screenTitle || activeSlot.title}
-          </h1>
-          {activeSlot.screenSubtitle && (
-            <p
-              style={{
-                fontSize: 'clamp(1.15rem, 2.2vw, 1.65rem)',
-                color: 'var(--text-muted)',
-                margin: '0 0 36px',
-              }}
-            >
-              {activeSlot.screenSubtitle}
-            </p>
-          )}
-
-          <div
-            className="tabular"
-            style={{
-              fontSize: 'clamp(3.25rem, 9vw, 6.75rem)',
-              fontWeight: 700,
-              color: 'var(--accent-gold)',
-              lineHeight: 1,
-              letterSpacing: '-0.03em',
-            }}
-          >
-            {customCountdownSec !== null
-              ? formatTimer(customCountdownSec)
-              : scheduleState?.nowClock || '00:00:00'}
-          </div>
-          {scheduleState?.remainingSeconds !== null && (
-            <p style={{ color: 'var(--text-muted)', marginTop: 20, fontSize: '1.1rem' }} className="tabular">
-              ช่วงเวลา {activeSlot.startTime} – {activeSlot.endTime} (เหลือ{' '}
-              {formatTimer(scheduleState.remainingSeconds)})
-            </p>
-          )}
-        </div>
-
-        <TvHoverControls
-          showQr={showQrOnTv}
-          isFullscreen={isFullscreen}
-          onToggleQr={emitTvToggleQr}
-          onToggleFs={toggleFullscreen}
-        />
-        {showQrOnTv && <TvQrFloat url={joinUrl} mode={state.network?.activeMode} />}
-      </div>
-    );
-  }
-
-  // YouTube Live / Scheduled Video Mode
-  if (effectiveMode === 'youtube_live' && activeSlot) {
-    return (
-      <div className="tv-root">
-        {activeSlot.youtubeVideoId ? (
-          <YouTubeStage
-            videoId={activeSlot.youtubeVideoId}
-            isPlaying={true}
-            volume={state.playerState.volume}
-            isLive={true}
-            onError={(code) => emitTvSongError(activeSlot.youtubeVideoId, code)}
-          />
-        ) : (
-          <div
-            style={{
-              height: '100%',
-              display: 'grid',
-              placeItems: 'center',
-              textAlign: 'center',
-              padding: 32,
-            }}
-          >
-            <div style={{ maxWidth: 640 }}>
-              <Radio size={44} color="var(--accent-gold)" style={{ marginBottom: 16 }} />
-              <h1 style={{ fontSize: '2.2rem', margin: '0 0 12px' }}>{activeSlot.title}</h1>
-              <p style={{ color: 'var(--text-muted)', margin: '0 0 24px' }}>
-                ถึงเวลาช่วงถ่ายทอดสดแล้ว แต่ยังไม่ได้ใส่ลิงก์ YouTube ในหน้า Host (/host)
-              </p>
-              <a href="/host" target="_blank" rel="noreferrer" className="btn-primary">
-                <SlidersHorizontal size={18} />
-                ไปใส่ลิงก์ YouTube ในหน้า Host
-              </a>
-            </div>
-          </div>
-        )}
-
-        {liveBadgeVisible && (
-          <div className="tv-hud-top">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Radio size={18} color="var(--alert-coral)" />
-              <span style={{ fontWeight: 600 }}>{activeSlot.title}</span>
-            </div>
-            {scheduleState?.remainingSeconds !== null && (
-              <span className="tabular" style={{ color: 'var(--text-muted)' }}>
-                เหลือ {formatTimer(scheduleState.remainingSeconds)}
-              </span>
-            )}
-          </div>
-        )}
-
-        {warningText && <div className="tv-warning-banner tabular">{warningText}</div>}
-        {showQrOnTv && <TvQrFloat url={joinUrl} mode={state.network?.activeMode} />}
-        <TvHoverControls
-          showQr={showQrOnTv}
-          isFullscreen={isFullscreen}
-          onToggleQr={emitTvToggleQr}
-          onToggleFs={toggleFullscreen}
-        />
-      </div>
-    );
-  }
-
-  // Karaoke / MV Mode - Playing
-  if (nowPlaying) {
-    return (
-      <div className="tv-root">
-        <YouTubeStage
-          videoId={nowPlaying.videoId}
-          isPlaying={state.playerState.isPlaying}
-          volume={state.playerState.volume}
-          playbackNonce={state.playerState.playbackNonce}
-          isLive={false}
-          onEnded={emitTvSongEnded}
-          onError={(code) => emitTvSongError(nowPlaying.videoId, code)}
-        />
-
-        {/* Slim top HUD bar - never touches bottom lyrics */}
-        <div className="tv-hud-top">
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              <Music2 size={17} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
-              <span
-                style={{
-                  fontWeight: 600,
-                  fontSize: 'var(--text-body)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {nowPlaying.title}
-              </span>
-              <span style={{ color: 'var(--accent-gold)', fontSize: 'var(--text-sm)', flexShrink: 0 }}>
-                ({nowPlaying.singerName})
-              </span>
-            </div>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 18,
-              flexShrink: 0,
-              fontSize: 'var(--text-sm)',
-              color: 'var(--text-muted)',
-            }}
-          >
-            {nextSong ? (
-              <span
-                style={{
-                  maxWidth: 260,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                ถัดไป: <strong style={{ color: 'var(--text-primary)' }}>{nextSong.title}</strong>
-              </span>
-            ) : (
-              <span>ยังไม่มีคิวถัดไป</span>
+          <div className="drawer-body">
+            {drawer === 'queue' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {/* Playback Controls */}
+                <div className="surface-panel" style={{ padding: 14 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                    <button
+                      className="btn-primary"
+                      onClick={() =>
+                        sendPlayerCmd(state.playerState.isPlaying ? 'pause' : 'play')
+                      }
+                    >
+                      {state.playerState.isPlaying ? <Pause size={16} /> : <Play size={16} />}
+                      {state.playerState.isPlaying ? 'หยุด' : 'เล่น'}
+                    </button>
+                    <button className="btn-secondary" onClick={() => sendPlayerCmd('skip')}>
+                      <SkipForward size={16} />
+                      ข้าม
+                    </button>
+                    <button className="btn-secondary" onClick={() => sendPlayerCmd('replay')}>
+                      <RotateCcw size={16} />
+                      เริ่มใหม่
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Volume2 size={16} color="var(--text-muted)" />
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={state.playerState.volume}
+                      onChange={(e) => sendPlayerCmd('volume', Number(e.target.value))}
+                      style={{ flex: 1, accentColor: 'var(--accent-gold)' }}
+                    />
+                    <span className="tabular" style={{ width: 38, textAlign: 'right', fontSize: 'var(--text-sm)' }}>
+                      {state.playerState.volume}%
+                    </span>
+                  </div>
+                </div>
+
+                {/* Add Song Search */}
+                <SongSearchBox onAddSong={addSong} compact />
+
+                {/* Queue List */}
+                <div className="surface-panel" style={{ padding: 14 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 10,
+                    }}
+                  >
+                    <strong>คิวถัดไป ({queue.length})</strong>
+                    {queue.length > 0 && (
+                      <button
+                        className="btn-danger"
+                        style={{ padding: '4px 10px', fontSize: 'var(--text-sm)' }}
+                        onClick={clearQueue}
+                      >
+                        ล้างคิว
+                      </button>
+                    )}
+                  </div>
+                  {queue.length === 0 ? (
+                    <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+                      ยังไม่มีคิวถัดไป
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      {queue.map((song, idx) => (
+                        <div
+                          key={song.id}
+                          className={idx > 0 ? 'divider-row' : ''}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '8px 0',
+                          }}
+                        >
+                          <span className="tabular" style={{ width: 20, color: 'var(--text-muted)' }}>
+                            {idx + 1}
+                          </span>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                fontSize: 'var(--text-sm)',
+                                fontWeight: 500,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {song.title}
+                            </div>
+                            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+                              {song.singerName}
+                            </div>
+                          </div>
+                          {idx > 0 && (
+                            <button
+                              className="btn-icon"
+                              style={{ width: 32, height: 32 }}
+                              title="เล่นถัดไป"
+                              onClick={() => playNext(song.id)}
+                            >
+                              <Radio size={14} color="var(--accent-gold)" />
+                            </button>
+                          )}
+                          <button
+                            className="btn-icon"
+                            style={{ width: 32, height: 32 }}
+                            disabled={idx === 0}
+                            onClick={() => reorderQueue(idx, idx - 1)}
+                          >
+                            <ArrowUp size={14} />
+                          </button>
+                          <button
+                            className="btn-icon"
+                            style={{ width: 32, height: 32 }}
+                            disabled={idx === queue.length - 1}
+                            onClick={() => reorderQueue(idx, idx + 1)}
+                          >
+                            <ArrowDown size={14} />
+                          </button>
+                          <button
+                            className="btn-icon"
+                            style={{ width: 32, height: 32 }}
+                            onClick={() => removeSong(song.id)}
+                          >
+                            <Trash2 size={14} color="var(--alert-coral)" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
 
-            {scheduleState?.remainingSeconds !== null && (
-              <span
-                className="tabular"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  color: 'var(--text-primary)',
-                  fontWeight: 600,
-                }}
-              >
-                <Clock size={15} color="var(--accent-gold)" />
-                {formatTimer(scheduleState.remainingSeconds)}
-              </span>
+            {drawer === 'schedule' && (
+              <SchedulePanel
+                state={state}
+                scheduleState={scheduleState}
+                hostPin={hostPin}
+                showToast={showToast}
+                saveSchedule={saveSchedule}
+                toggleScheduleEnabled={toggleScheduleEnabled}
+                extendSchedule={extendSchedule}
+                overrideSchedule={overrideSchedule}
+                clearOverride={clearOverride}
+                loadPreset={loadPreset}
+              />
+            )}
+
+            {drawer === 'settings' && (
+              <SettingsPanel
+                state={state}
+                showToast={showToast}
+                updateSettings={updateSettings}
+                verifyPin={verifyPin}
+                showHostWindowLink
+              />
             )}
           </div>
-        </div>
-
-        {warningText && <div className="tv-warning-banner tabular">{warningText}</div>}
-
-        {tvErrorNotice && (
-          <div
-            className="toast-banner"
-            style={{
-              top: 76,
-              background: 'rgba(20,21,29,0.96)',
-              borderColor: 'var(--alert-coral)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-            }}
-          >
-            <span>{tvErrorNotice.message}</span>
-            {tvErrorNotice.url && (
-              <a
-                href={tvErrorNotice.url}
-                target="_blank"
-                rel="noreferrer"
-                className="btn-secondary"
-                style={{ padding: '4px 10px', fontSize: 'var(--text-sm)' }}
-              >
-                เปิดบน YouTube <ExternalLink size={14} />
-              </a>
-            )}
-          </div>
-        )}
-
-        {/* QR Code hidden by default during playback; shown only when toggled */}
-        {showQrOnTv && <TvQrFloat url={joinUrl} mode={state.network?.activeMode} />}
-
-        <TvHoverControls
-          showQr={showQrOnTv}
-          isFullscreen={isFullscreen}
-          onToggleQr={emitTvToggleQr}
-          onToggleFs={toggleFullscreen}
-        />
-      </div>
+        </aside>
+      </>
     );
-  }
+  };
 
-  // Karaoke / MV Lobby (Queue Empty)
   return (
-    <div
-      className="tv-root"
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 0.9fr)',
-        alignItems: 'center',
-        gap: 48,
-        padding: '48px 64px',
-        background:
-          'radial-gradient(circle at 75% 40%, rgba(245,166,35,0.13), transparent 55%), var(--bg-stage)',
-      }}
-    >
-      {warningText && <div className="tv-warning-banner tabular">{warningText}</div>}
+    <>
+      {toast && <div className="toast-banner">{toast}</div>}
 
-      <div>
+      {/* Custom Screen Mode */}
+      {effectiveMode === 'custom_screen' && activeSlot ? (
         <div
-          className="tabular"
+          className="tv-root"
           style={{
-            fontSize: '3.5rem',
-            fontWeight: 700,
-            color: 'var(--accent-gold)',
-            lineHeight: 1,
-            marginBottom: 16,
+            display: 'grid',
+            placeItems: 'center',
+            textAlign: 'center',
+            padding: 48,
+            backgroundImage: activeSlot.screenBgImage
+              ? `linear-gradient(180deg, rgba(11,11,15,0.58), rgba(11,11,15,0.78)), url(${activeSlot.screenBgImage})`
+              : 'radial-gradient(circle at 50% 35%, rgba(245,166,35,0.16), transparent 60%), linear-gradient(180deg, #0B0B0F 0%, #14151D 100%)',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
           }}
         >
-          {scheduleState?.nowClock || '00:00:00'}
-        </div>
-
-        <h1
-          style={{
-            fontSize: 'clamp(2.25rem, 4.5vw, 3.5rem)',
-            fontWeight: 700,
-            letterSpacing: '-0.02em',
-            margin: '0 0 12px',
-            lineHeight: 1.15,
-          }}
-        >
-          {state.settings.roomTitle}
-        </h1>
-        <p style={{ fontSize: '1.2rem', color: 'var(--text-muted)', margin: '0 0 32px' }}>
-          สแกน QR Code ด้านขวาจากมือถือ เพื่อเลือกเพลง คาราโอเกะ หรือ MV ลงคิวได้เลย
-        </p>
-
-        <div className="surface-panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ color: 'var(--text-muted)' }}>ช่วงเวลาปัจจุบัน</span>
-            <span style={{ fontWeight: 600 }}>
-              {activeSlot ? activeSlot.title : 'โหมดเปิดอิสระ (คิวเพลง YouTube)'}
-            </span>
-          </div>
-          {scheduleState?.remainingSeconds !== null && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ color: 'var(--text-muted)' }}>เหลือเวลาช่วงนี้</span>
-              <span className="tabular" style={{ fontWeight: 600, color: 'var(--accent-gold)' }}>
-                {formatTimer(scheduleState.remainingSeconds)}
-              </span>
-            </div>
-          )}
-          {nextSlot && (
-            <div
-              className="divider-row"
+          {warningText && <div className="tv-warning-banner tabular">{warningText}</div>}
+          <div style={{ maxWidth: 860 }}>
+            <h1
               style={{
-                paddingTop: 10,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
+                fontSize: 'clamp(2.5rem, 6vw, 4.75rem)',
+                fontWeight: 700,
+                letterSpacing: '-0.02em',
+                margin: '0 0 16px',
+                lineHeight: 1.1,
               }}
             >
-              <span style={{ color: 'var(--text-muted)' }}>ถัดไปเวลา {nextSlot.startTime}</span>
-              <span style={{ fontWeight: 500 }}>{nextSlot.title}</span>
+              {activeSlot.screenTitle || activeSlot.title}
+            </h1>
+            {activeSlot.screenSubtitle && (
+              <p
+                style={{
+                  fontSize: 'clamp(1.15rem, 2.2vw, 1.65rem)',
+                  color: 'var(--text-muted)',
+                  margin: '0 0 36px',
+                }}
+              >
+                {activeSlot.screenSubtitle}
+              </p>
+            )}
+            <div
+              className="tabular"
+              style={{
+                fontSize: 'clamp(3.25rem, 9vw, 6.75rem)',
+                fontWeight: 700,
+                color: 'var(--accent-gold)',
+                lineHeight: 1,
+                letterSpacing: '-0.03em',
+              }}
+            >
+              {(() => {
+                const sec =
+                  activeSlot.countdownMode === 'slot_end'
+                    ? scheduleState?.remainingSeconds
+                    : activeSlot.countdownMode === 'target'
+                      ? getTargetCountdownSeconds(
+                          scheduleState?.nowClock,
+                          activeSlot.countdownTargetTime
+                        )
+                      : null;
+                return sec !== null ? formatTimer(sec) : scheduleState?.nowClock || '00:00:00';
+              })()}
+            </div>
+          </div>
+          {showQrOnTv && <TvQrFloat url={joinUrl} mode={state.network?.activeMode} />}
+          <TvDock {...dockProps} />
+        </div>
+      ) : effectiveMode === 'youtube_live' && activeSlot ? (
+        /* YouTube Live Mode */
+        <div className="tv-root">
+          {activeSlot.youtubeVideoId ? (
+            <YouTubeStage
+              videoId={activeSlot.youtubeVideoId}
+              isPlaying={true}
+              volume={state.playerState.volume}
+              isLive={true}
+              onError={handleYouTubeError}
+            />
+          ) : (
+            <div
+              style={{
+                height: '100%',
+                display: 'grid',
+                placeItems: 'center',
+                textAlign: 'center',
+                padding: 32,
+              }}
+            >
+              <div style={{ maxWidth: 580 }}>
+                <Radio size={44} color="var(--accent-gold)" style={{ marginBottom: 16 }} />
+                <h1 style={{ fontSize: '2.2rem', margin: '0 0 12px' }}>{activeSlot.title}</h1>
+                <p style={{ color: 'var(--text-muted)', margin: '0 0 24px' }}>
+                  ถึงเวลาช่วงถ่ายทอดสดแล้ว แต่ยังไม่ได้วางลิงก์ YouTube
+                </p>
+                <button className="btn-primary" onClick={() => setDrawer('schedule')}>
+                  <CalendarClock size={18} />
+                  เปิดแถบตั้งเวลาเพื่อวางลิงก์
+                </button>
+              </div>
             </div>
           )}
-          <div
-            className="divider-row"
-            style={{
-              paddingTop: 10,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              fontSize: 'var(--text-sm)',
-              color: connected ? 'var(--status-mint)' : 'var(--alert-coral)',
-            }}
-          >
-            <span>สถานะการเชื่อมต่อ</span>
-            <span>{connected ? 'พร้อมรับคิวเพลง' : 'กำลังเชื่อมต่อใหม่...'}</span>
-          </div>
-        </div>
-      </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-        <QrCodeBox value={joinUrl} size={260} />
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontWeight: 600, fontSize: '1.15rem', marginBottom: 4 }}>
-            สแกนเพื่อเลือกเพลงบนมือถือ
-          </div>
-          <div
-            style={{
-              color: 'var(--text-muted)',
-              fontSize: 'var(--text-body)',
-              wordBreak: 'break-all',
-            }}
-          >
-            {joinUrl}
-          </div>
-          <div style={{ color: 'var(--accent-gold)', fontSize: 'var(--text-sm)', marginTop: 6 }}>
-            {state.network?.activeMode === 'tailscale'
-              ? 'โหมด Tailscale (เข้าผ่าน 4G/5G ส่วนตัว)'
-              : state.network?.activeMode === 'custom'
-                ? 'โหมดลิงก์ส่วนตัว (MagicDNS)'
-                : 'โหมด Wi-Fi ในบ้าน (LAN)'}
-          </div>
+          {liveBadgeVisible && (
+            <div className="tv-hud-top">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Radio size={18} color="var(--alert-coral)" />
+                <span style={{ fontWeight: 600 }}>{activeSlot.title}</span>
+              </div>
+              {scheduleState?.remainingSeconds !== null && (
+                <span className="tabular" style={{ color: 'var(--text-muted)' }}>
+                  เหลือ {formatTimer(scheduleState.remainingSeconds)}
+                </span>
+              )}
+            </div>
+          )}
+          {warningText && <div className="tv-warning-banner tabular">{warningText}</div>}
+          {showQrOnTv && <TvQrFloat url={joinUrl} mode={state.network?.activeMode} />}
+          <TvDock {...dockProps} />
         </div>
-      </div>
+      ) : nowPlaying ? (
+        /* Karaoke / MV Playing Mode */
+        <div className="tv-root">
+          <YouTubeStage
+            videoId={nowPlaying.videoId}
+            isPlaying={state.playerState.isPlaying}
+            volume={state.playerState.volume}
+            playbackNonce={state.playerState.playbackNonce}
+            isLive={false}
+            onEnded={(vid) => emitTvSongEnded(vid)}
+            onError={handleYouTubeError}
+          />
 
-      <TvHoverControls
-        showQr={showQrOnTv}
-        isFullscreen={isFullscreen}
-        onToggleQr={emitTvToggleQr}
-        onToggleFs={toggleFullscreen}
-      />
-    </div>
+          <div className="tv-hud-top">
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                <Music2 size={17} color="var(--accent-gold)" style={{ flexShrink: 0 }} />
+                <span
+                  style={{
+                    fontWeight: 600,
+                    fontSize: 'var(--text-body)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {nowPlaying.title}
+                </span>
+                <span style={{ color: 'var(--accent-gold)', fontSize: 'var(--text-sm)', flexShrink: 0 }}>
+                  ({nowPlaying.singerName})
+                </span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 18,
+                flexShrink: 0,
+                fontSize: 'var(--text-sm)',
+                color: 'var(--text-muted)',
+                paddingRight: 260,
+              }}
+            >
+              {nextSong ? (
+                <span
+                  style={{
+                    maxWidth: 240,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  ถัดไป: <strong style={{ color: 'var(--text-primary)' }}>{nextSong.title}</strong>
+                </span>
+              ) : (
+                <span>คิวถัดไปว่าง</span>
+              )}
+
+              {scheduleState?.enabled && scheduleState?.remainingSeconds !== null && (
+                <span
+                  className="tabular"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    color: 'var(--text-primary)',
+                    fontWeight: 600,
+                  }}
+                >
+                  <Clock size={15} color="var(--accent-gold)" />
+                  {formatTimer(scheduleState.remainingSeconds)}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {warningText && <div className="tv-warning-banner tabular">{warningText}</div>}
+
+          {/* Non-destructive Embed Error Recovery Card */}
+          {embedError && (
+            <div
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 48,
+                display: 'grid',
+                placeItems: 'center',
+                background: 'rgba(11,11,15,0.82)',
+                padding: 24,
+              }}
+            >
+              <div className="surface-panel" style={{ maxWidth: 460, textAlign: 'center' }}>
+                <h2 style={{ fontSize: '1.3rem', margin: '0 0 8px' }}>
+                  คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube
+                </h2>
+                <p style={{ color: 'var(--text-muted)', margin: '0 0 18px' }}>
+                  {nowPlaying.title}
+                </p>
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <a
+                    href={`https://www.youtube.com/watch?v=${embedError.videoId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-secondary"
+                  >
+                    เปิดดูบน YouTube <ExternalLink size={15} />
+                  </a>
+                  <button
+                    className="btn-primary"
+                    onClick={() => {
+                      sendPlayerCmd('skip');
+                      setEmbedError(null);
+                    }}
+                  >
+                    <SkipForward size={16} />
+                    {queue.length > 0 && !embedError.cancelled
+                      ? `ข้ามไปเพลงถัดไป (${embedError.autoSkipLeft})`
+                      : 'ข้ามเพลงนี้'}
+                  </button>
+                  {queue.length > 0 && !embedError.cancelled && (
+                    <button
+                      className="btn-secondary"
+                      onClick={() =>
+                        setEmbedError((prev) => (prev ? { ...prev, cancelled: true } : null))
+                      }
+                    >
+                      ยกเลิกการข้าม
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showQrOnTv && <TvQrFloat url={joinUrl} mode={state.network?.activeMode} />}
+          <TvDock {...dockProps} />
+        </div>
+      ) : (
+        /* Stage Lobby (Queue Empty) */
+        <div
+          className="tv-root"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 0.85fr)',
+            alignItems: 'center',
+            gap: 48,
+            padding: '64px 56px 40px',
+            overflowY: 'auto',
+            background:
+              'radial-gradient(circle at 75% 40%, rgba(245,166,35,0.13), transparent 55%), var(--bg-stage)',
+          }}
+        >
+          {warningText && <div className="tv-warning-banner tabular">{warningText}</div>}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div
+              className="tabular"
+              style={{
+                fontSize: '3rem',
+                fontWeight: 700,
+                color: 'var(--accent-gold)',
+                lineHeight: 1,
+              }}
+            >
+              {scheduleState?.nowClock || '00:00:00'}
+            </div>
+
+            <div>
+              <h1
+                style={{
+                  fontSize: 'clamp(2rem, 3.8vw, 3rem)',
+                  fontWeight: 700,
+                  letterSpacing: '-0.02em',
+                  margin: '0 0 6px',
+                  lineHeight: 1.15,
+                }}
+              >
+                {state.settings.roomTitle}
+              </h1>
+              <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+                สแกน QR Code ด้านขวาจากมือถือ หรือค้นหาเพลงจากตรงนี้เพื่อเริ่มเล่นทันที
+              </p>
+            </div>
+
+            <div className="surface-panel" style={{ padding: 16 }}>
+              <SongSearchBox
+                onAddSong={addSong}
+                compact
+                placeholder="ค้นหาเพลง / MV หรือวางลิงก์ YouTube เพื่อเล่นเลย..."
+              />
+            </div>
+
+            {scheduleState?.enabled && activeSlot && (
+              <div
+                style={{
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--text-muted)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <span>ตารางเวลา: {activeSlot.title}</span>
+                {scheduleState.remainingSeconds !== null && (
+                  <span className="tabular" style={{ color: 'var(--accent-gold)' }}>
+                    เหลือ {formatTimer(scheduleState.remainingSeconds)}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
+            <QrCodeBox value={joinUrl} size={240} />
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ fontWeight: 600, fontSize: '1.1rem', marginBottom: 4 }}>
+                สแกนเพื่อเลือกเพลงบนมือถือ
+              </div>
+              <div
+                style={{
+                  color: 'var(--text-muted)',
+                  fontSize: 'var(--text-body)',
+                  wordBreak: 'break-all',
+                }}
+              >
+                {joinUrl}
+              </div>
+              <div
+                style={{
+                  color: connected ? 'var(--status-mint)' : 'var(--alert-coral)',
+                  fontSize: 'var(--text-sm)',
+                  marginTop: 6,
+                }}
+              >
+                {state.network?.activeMode === 'tailscale'
+                  ? 'Tailscale (4G/5G ส่วนตัว)'
+                  : 'Wi-Fi ในบ้าน (LAN)'}
+                {connected ? ' • พร้อมรับคิวเพลง' : ' • กำลังเชื่อมต่อ...'}
+              </div>
+            </div>
+          </div>
+
+          <TvDock {...dockProps} />
+        </div>
+      )}
+
+      {renderDrawer()}
+    </>
   );
 }
 
 function TvQrFloat({ url, mode }) {
   return (
     <div className="tv-qr-float">
-      <QrCodeBox value={url} size={146} />
+      <QrCodeBox value={url} size={140} />
       <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>สแกนเพิ่มเพลง</div>
       <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
         {mode === 'tailscale' ? 'Tailscale' : 'Wi-Fi เดียวกัน'}
@@ -601,28 +794,59 @@ function TvQrFloat({ url, mode }) {
   );
 }
 
-function TvHoverControls({ showQr, isFullscreen, onToggleQr, onToggleFs }) {
+function TvDock({
+  queueCount,
+  showQr,
+  isFullscreen,
+  drawer,
+  alwaysVisible,
+  onOpenDrawer,
+  onToggleQr,
+  onToggleFs,
+}) {
   return (
-    <div className="tv-controls-hover">
+    <div className={`tv-controls-hover ${alwaysVisible ? 'visible' : ''}`}>
       <button
-        className="btn-secondary"
+        className={drawer === 'queue' ? 'btn-primary' : 'btn-secondary'}
+        style={{ padding: '7px 12px', fontSize: 'var(--text-sm)' }}
+        onClick={() => onOpenDrawer('queue')}
+      >
+        <ListMusic size={15} />
+        คิว ({queueCount})
+      </button>
+      <button
+        className={drawer === 'schedule' ? 'btn-primary' : 'btn-secondary'}
+        style={{ padding: '7px 12px', fontSize: 'var(--text-sm)' }}
+        onClick={() => onOpenDrawer('schedule')}
+      >
+        <CalendarClock size={15} />
+        ตั้งเวลา
+      </button>
+      <button
+        className={showQr ? 'btn-primary' : 'btn-secondary'}
+        style={{ padding: '7px 12px', fontSize: 'var(--text-sm)' }}
         onClick={onToggleQr}
         title="เปิด/ปิด QR Code (ปุ่ม Q)"
       >
-        <QrCode size={16} />
-        {showQr ? 'ซ่อน QR' : 'แสดง QR'}
+        <QrCode size={15} />
+        QR
+      </button>
+      <button
+        className={drawer === 'settings' ? 'btn-primary' : 'btn-secondary'}
+        style={{ padding: '7px 10px', fontSize: 'var(--text-sm)' }}
+        onClick={() => onOpenDrawer('settings')}
+        title="ตั้งค่า"
+      >
+        <Settings size={15} />
       </button>
       <button
         className="btn-secondary"
+        style={{ padding: '7px 10px', fontSize: 'var(--text-sm)' }}
         onClick={onToggleFs}
         title="เต็มจอ (ปุ่ม F)"
       >
-        {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
       </button>
-      <a href="/host" target="_blank" rel="noreferrer" className="btn-secondary">
-        <SlidersHorizontal size={16} />
-        Host
-      </a>
     </div>
   );
 }

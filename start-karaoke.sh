@@ -31,7 +31,6 @@ for i in $(seq 1 30); do
 done
 
 if command -v xdg-open >/dev/null 2>&1; then
-  xdg-open "http://localhost:3456/host" >/dev/null 2>&1 || true
   xdg-open "http://localhost:3456/tv" >/dev/null 2>&1 || true
 fi
 

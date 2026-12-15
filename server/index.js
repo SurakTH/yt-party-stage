@@ -46,10 +46,16 @@ function timingSafePinEqual(provided, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
+function isLoopbackIp(ip) {
+  if (typeof ip !== 'string') return false;
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
 export function createKaraokeServer(options = {}) {
   const port = Number(options.port ?? process.env.PORT ?? 3456);
   const dataFilePath = options.dataFilePath || DEFAULT_DATA_PATH;
   const startTicker = options.startTicker !== false;
+  const trustLocalhost = options.trustLocalhost !== false;
 
   const store = new StateStore(dataFilePath);
   const app = express();
@@ -100,8 +106,11 @@ export function createKaraokeServer(options = {}) {
     pinFailures.delete(ip);
   }
 
-  function isHostAuthorized(providedPin, ip) {
+  function isHostAuthorized(providedPin, ip, { allowLocal = true } = {}) {
     if (!store.state.settings.pinEnabled) return { ok: true };
+    if (trustLocalhost && allowLocal && isLoopbackIp(ip)) {
+      return { ok: true, local: true };
+    }
     if (isRateLimited(ip)) {
       return { ok: false, rateLimited: true, error: 'ใส่ PIN ผิดเกินกำหนด กรุณารอ 5 นาที' };
     }
@@ -209,7 +218,7 @@ export function createKaraokeServer(options = {}) {
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
   });
 
@@ -243,9 +252,17 @@ export function createKaraokeServer(options = {}) {
     }
   });
 
+  app.get('/api/auth/status', (req, res) => {
+    const ip = getClientIp(req);
+    res.json({
+      isLocal: trustLocalhost && isLoopbackIp(ip),
+      pinEnabled: store.state.settings.pinEnabled,
+    });
+  });
+
   app.post('/api/auth/verify-pin', (req, res) => {
     const ip = getClientIp(req);
-    const auth = isHostAuthorized(req.body?.pin, ip);
+    const auth = isHostAuthorized(req.body?.pin, ip, { allowLocal: false });
     if (!auth.ok) {
       return res.status(auth.rateLimited ? 429 : 401).json({ ok: false, error: auth.error });
     }
@@ -323,6 +340,9 @@ export function createKaraokeServer(options = {}) {
   // Socket.IO events
   io.on('connection', (socket) => {
     const ip = getClientIp(socket);
+    socket.emit('session:info', {
+      isLocal: trustLocalhost && isLoopbackIp(ip),
+    });
     socket.emit('state:update', buildPublicState());
 
     socket.on('tv:register', () => {
@@ -346,8 +366,15 @@ export function createKaraokeServer(options = {}) {
       broadcastState();
     });
 
-    socket.on('tv:song-ended', () => {
+    socket.on('tv:song-ended', (payload = {}) => {
       if (!tvSocketIds.has(socket.id)) return;
+      if (
+        payload?.videoId &&
+        store.state.nowPlaying?.videoId &&
+        payload.videoId !== store.state.nowPlaying.videoId
+      ) {
+        return;
+      }
       if (store.state.scheduleRuntime.waitingForSongEnd) {
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
@@ -379,12 +406,12 @@ export function createKaraokeServer(options = {}) {
         videoId: failedVideoId,
         title: failed?.title || 'วิดีโอ YouTube',
         code: errorCode,
-        message: 'คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube กำลังข้ามไปเพลงถัดไป...',
+        message: 'คลิปนี้เจ้าของห้ามเล่นนอก YouTube',
         url: failedVideoId ? `https://www.youtube.com/watch?v=${failedVideoId}` : '',
         at: Date.now(),
       };
       io.emit('tv:error-notice', store.state.playerState.lastError);
-      promoteNextSong(true);
+      store.save();
       broadcastState();
     });
 
@@ -668,6 +695,7 @@ export function createKaraokeServer(options = {}) {
 
       store.state.schedule =
         payload.preset === 'casual' ? getCasualPartyPreset() : getNewYearPreset();
+      store.state.scheduleRuntime.enabled = true;
       store.state.scheduleRuntime.overrideMode = null;
       store.state.scheduleRuntime.extendedSlotId = null;
       store.state.scheduleRuntime.extendMinutes = 0;

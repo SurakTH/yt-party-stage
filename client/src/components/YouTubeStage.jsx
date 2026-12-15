@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Volume2 } from 'lucide-react';
 
 let ytApiPromise = null;
 
@@ -36,9 +37,55 @@ export function YouTubeStage({
   const readyRef = useRef(false);
   const currentVideoRef = useRef('');
   const currentNonceRef = useRef(playbackNonce);
-  const callbacksRef = useRef({ onEnded, onError, isLive });
+  const watchdogRef = useRef(null);
+  const latestPropsRef = useRef({
+    videoId,
+    isPlaying,
+    volume,
+    playbackNonce,
+    isLive,
+    onEnded,
+    onError,
+  });
 
-  callbacksRef.current = { onEnded, onError, isLive };
+  latestPropsRef.current = {
+    videoId,
+    isPlaying,
+    volume,
+    playbackNonce,
+    isLive,
+    onEnded,
+    onError,
+  };
+
+  const [needsUnmute, setNeedsUnmute] = useState(false);
+
+  function clearWatchdog() {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+  }
+
+  function armAutoplayWatchdog(player) {
+    clearWatchdog();
+    if (!player || !latestPropsRef.current.isPlaying) return;
+
+    watchdogRef.current = setTimeout(() => {
+      try {
+        if (!latestPropsRef.current.isPlaying) return;
+        const st = player.getPlayerState?.();
+        // If browser blocked unmuted autoplay (-1 UNSTARTED, 5 CUED, or 2 PAUSED)
+        if (st === -1 || st === 5 || st === 2 || st === undefined) {
+          player.mute();
+          player.playVideo();
+          setNeedsUnmute(true);
+        }
+      } catch {
+        // ignore
+      }
+    }, 2000);
+  }
 
   useEffect(() => {
     let destroyed = false;
@@ -52,16 +99,19 @@ export function YouTubeStage({
       mountEl.innerHTML = '';
       mountEl.appendChild(playerDiv);
 
-      currentVideoRef.current = videoId || '';
-      currentNonceRef.current = playbackNonce;
+      const initialVideoId = latestPropsRef.current.videoId || '';
+      currentVideoRef.current = initialVideoId;
+      currentNonceRef.current = latestPropsRef.current.playbackNonce;
 
       playerRef.current = new YT.Player(playerDiv, {
         width: '100%',
         height: '100%',
-        videoId: videoId || '',
+        host: 'https://www.youtube.com',
+        videoId: initialVideoId,
         playerVars: {
           autoplay: 1,
           controls: 1,
+          enablejsapi: 1,
           rel: 0,
           modestbranding: 1,
           playsinline: 1,
@@ -72,22 +122,50 @@ export function YouTubeStage({
           onReady: (e) => {
             if (destroyed) return;
             readyRef.current = true;
-            e.target.setVolume(volume);
-            if (isPlaying) {
+            const latest = latestPropsRef.current;
+            e.target.setVolume(latest.volume);
+
+            if (latest.videoId && latest.videoId !== initialVideoId) {
+              currentVideoRef.current = latest.videoId;
+              currentNonceRef.current = latest.playbackNonce;
+              e.target.loadVideoById(latest.videoId);
+              if (latest.isPlaying) armAutoplayWatchdog(e.target);
+              return;
+            }
+
+            if (latest.isPlaying) {
               e.target.playVideo();
+              armAutoplayWatchdog(e.target);
             } else {
               e.target.pauseVideo();
             }
           },
           onStateChange: (e) => {
             if (destroyed) return;
-            if (e.data === YT.PlayerState.ENDED && !callbacksRef.current.isLive) {
-              callbacksRef.current.onEnded?.();
+            const latest = latestPropsRef.current;
+            if (e.data === YT.PlayerState.PLAYING) {
+              clearWatchdog();
+              try {
+                if (!e.target.isMuted?.()) {
+                  setNeedsUnmute(false);
+                }
+              } catch {
+                // ignore
+              }
+            }
+            if (e.data === YT.PlayerState.ENDED && !latest.isLive) {
+              clearWatchdog();
+              latest.onEnded?.(currentVideoRef.current || latest.videoId);
             }
           },
           onError: (e) => {
             if (destroyed) return;
-            callbacksRef.current.onError?.(e.data);
+            clearWatchdog();
+            const latest = latestPropsRef.current;
+            latest.onError?.({
+              videoId: currentVideoRef.current || latest.videoId,
+              code: e.data,
+            });
           },
         },
       });
@@ -96,6 +174,7 @@ export function YouTubeStage({
     return () => {
       destroyed = true;
       readyRef.current = false;
+      clearWatchdog();
       try {
         playerRef.current?.destroy();
       } catch {
@@ -116,8 +195,11 @@ export function YouTubeStage({
       currentVideoRef.current = videoId;
       currentNonceRef.current = playbackNonce;
       player.loadVideoById(videoId);
+      if (isPlaying) {
+        armAutoplayWatchdog(player);
+      }
     }
-  }, [videoId, playbackNonce]);
+  }, [videoId, playbackNonce, isPlaying]);
 
   // Sync play/pause
   useEffect(() => {
@@ -126,7 +208,9 @@ export function YouTubeStage({
     try {
       if (isPlaying) {
         player.playVideo();
+        armAutoplayWatchdog(player);
       } else {
+        clearWatchdog();
         player.pauseVideo();
       }
     } catch {
@@ -145,9 +229,21 @@ export function YouTubeStage({
     }
   }, [volume]);
 
+  const handleUnmuteClick = () => {
+    const player = playerRef.current;
+    if (!player) return;
+    try {
+      player.unMute();
+      player.setVolume(latestPropsRef.current.volume);
+      player.playVideo();
+      setNeedsUnmute(false);
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <div
-      ref={hostRef}
       style={{
         position: 'absolute',
         inset: 0,
@@ -155,6 +251,36 @@ export function YouTubeStage({
         height: '100%',
         backgroundColor: '#000',
       }}
-    />
+    >
+      <div
+        ref={hostRef}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+        }}
+      />
+
+      {needsUnmute && (
+        <button
+          type="button"
+          onClick={handleUnmuteClick}
+          className="btn-primary"
+          style={{
+            position: 'fixed',
+            top: 72,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 50,
+            padding: '12px 22px',
+            boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
+          }}
+        >
+          <Volume2 size={18} />
+          แตะ 1 ครั้งเพื่อเปิดเสียง (เบราว์เซอร์ปิดเสียงอัตโนมัติ)
+        </button>
+      )}
+    </div>
   );
 }

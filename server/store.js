@@ -138,7 +138,7 @@ export function createDefaultState() {
     },
     schedule: getNewYearPreset(),
     scheduleRuntime: {
-      enabled: true,
+      enabled: false,
       overrideMode: null,
       manualSlotId: null,
       holdSlotId: null,

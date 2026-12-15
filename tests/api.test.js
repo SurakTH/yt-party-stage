@@ -12,11 +12,16 @@ function emitWithAck(socket, event, payload) {
   });
 }
 
-test('API & Socket.IO enforce PIN security, queue ownership, auto-advance, and rate limiting', async () => {
+test('Remote phone enforcement: PIN security, Referrer-Policy, default free-play, queue ownership, and videoId guard', async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-test-'));
   const dataFilePath = path.join(tempDir, 'state.json');
 
-  const srv = createKaraokeServer({ port: 0, dataFilePath, startTicker: false });
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: false,
+  });
   const { port } = await srv.start();
   const baseUrl = `http://127.0.0.1:${port}`;
 
@@ -32,12 +37,17 @@ test('API & Socket.IO enforce PIN security, queue ownership, auto-advance, and r
     ]);
     tv.emit('tv:register');
 
-    // 1. /api/state never exposes hostPin
+    // 1. /api/state never exposes hostPin, uses strict-origin-when-cross-origin, and starts in free-play mode
     const stateResp = await fetch(`${baseUrl}/api/state`);
     assert.equal(stateResp.status, 200);
+    assert.equal(
+      stateResp.headers.get('referrer-policy'),
+      'strict-origin-when-cross-origin'
+    );
     const stateJson = await stateResp.json();
     assert.equal('hostPin' in stateJson.settings, false);
     assert.equal(stateJson.settings.pinEnabled, true);
+    assert.equal(stateJson.scheduleRuntime.enabled, false);
 
     // 2. Guest 1 adds first song -> auto-promoted to nowPlaying
     const add1 = await emitWithAck(guest1, 'queue:add', {
@@ -71,15 +81,20 @@ test('API & Socket.IO enforce PIN security, queue ownership, auto-advance, and r
     const badSched = await emitWithAck(guest2, 'schedule:save', { slots: [] });
     assert.equal(badSched.ok, false);
 
-    // 6. Host with valid PIN CAN save schedule & delete any song
-    const goodSched = await emitWithAck(guest2, 'schedule:save', {
+    // 6. Host with valid PIN CAN load preset & activate schedule
+    const presetRes = await emitWithAck(guest2, 'schedule:load-preset', {
       pin: '1234',
-      slots: srv.store.state.schedule,
+      preset: 'newyear',
     });
-    assert.equal(goodSched.ok, true);
+    assert.equal(presetRes.ok, true);
+    assert.equal(srv.store.state.scheduleRuntime.enabled, true);
 
-    // 7. TV song-ended auto-advances queue
-    tv.emit('tv:song-ended');
+    // 7. Stale videoId on tv:song-ended is ignored; matching videoId advances queue
+    tv.emit('tv:song-ended', { videoId: 'staleVideo1' });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.store.state.nowPlaying.videoId, 'dQw4w9WgXcQ');
+
+    tv.emit('tv:song-ended', { videoId: 'dQw4w9WgXcQ' });
     await new Promise((r) => setTimeout(r, 80));
     assert.equal(srv.store.state.nowPlaying.title, 'Song Two MV');
     assert.equal(srv.store.state.queue.length, 0);
@@ -118,6 +133,43 @@ test('API & Socket.IO enforce PIN security, queue ownership, auto-advance, and r
     guest1.disconnect();
     guest2.disconnect();
     tv.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Localhost auto-unlocks Mac Host controls without requiring PIN', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-local-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: true,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const localClient = createClient(baseUrl, { transports: ['websocket'] });
+
+  try {
+    await new Promise((r) => localClient.on('connect', r));
+    const authStatus = await fetch(`${baseUrl}/api/auth/status`).then((r) => r.json());
+    assert.equal(authStatus.isLocal, true);
+
+    await emitWithAck(localClient, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Local Test Song',
+      singerName: 'Host',
+      clientId: 'mac',
+    });
+
+    // Localhost can pause/skip without providing PIN
+    const cmdRes = await emitWithAck(localClient, 'player:command', { command: 'pause' });
+    assert.equal(cmdRes.ok, true);
+    assert.equal(srv.store.state.playerState.isPlaying, false);
+  } finally {
+    localClient.disconnect();
     await srv.close();
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

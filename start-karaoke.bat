@@ -27,7 +27,6 @@ if not exist "client\dist" (
   call npm run build
 )
 
-start "" http://localhost:3456/host
 start "" http://localhost:3456/tv
 echo.
 echo Keep this window open while the party is running. Press Ctrl+C to stop.

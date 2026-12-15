@@ -1,0 +1,243 @@
+import { useEffect, useState } from 'react';
+import { Link2, Plus, Search } from 'lucide-react';
+
+function looksLikeYouTubeUrl(val) {
+  const s = val.trim();
+  return /(youtube\.com|youtu\.be)\//i.test(s) || /^[A-Za-z0-9_-]{11}$/.test(s);
+}
+
+export function SongSearchBox({
+  onAddSong,
+  placeholder = 'พิมพ์ชื่อเพลง / MV หรือวางลิงก์ YouTube...',
+  compact = false,
+}) {
+  const [query, setQuery] = useState('');
+  const [karaokeOnly, setKaraokeOnly] = useState(false); // Default: ALL YouTube videos
+  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState([]);
+  const [resolvedVideo, setResolvedVideo] = useState(null);
+  const [addedIds, setAddedIds] = useState({});
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed || !looksLikeYouTubeUrl(trimmed)) {
+      setResolvedVideo(null);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    setErrorMsg('');
+    fetch('/api/resolve-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: trimmed }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((data) => {
+        if (!cancelled && data?.video) {
+          setResolvedVideo(data.video);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResolvedVideo(null);
+          setErrorMsg('ไม่พบวิดีโอจากลิงก์นี้');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSearching(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
+
+  const runSearch = async (e, overrideKaraoke) => {
+    e?.preventDefault();
+    const q = query.trim();
+    if (!q || looksLikeYouTubeUrl(q)) return;
+
+    const useKaraoke =
+      typeof overrideKaraoke === 'boolean' ? overrideKaraoke : karaokeOnly;
+    setSearching(true);
+    setErrorMsg('');
+    setResolvedVideo(null);
+    try {
+      const resp = await fetch(
+        `/api/search?q=${encodeURIComponent(q)}&karaoke=${useKaraoke ? '1' : '0'}`
+      );
+      const data = await resp.json();
+      setResults(Array.isArray(data.results) ? data.results : []);
+    } catch {
+      setErrorMsg('ค้นหา YouTube ไม่สำเร็จ');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleAdd = async (video) => {
+    const res = await onAddSong(video);
+    if (res?.ok !== false) {
+      setAddedIds((prev) => ({ ...prev, [video.videoId]: true }));
+      setTimeout(() => {
+        setAddedIds((prev) => ({ ...prev, [video.videoId]: false }));
+      }, 1800);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <form onSubmit={runSearch} style={{ display: 'flex', gap: 8 }}>
+        <input
+          className="field-input"
+          placeholder={placeholder}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="ค้นหาเพลงหรือวางลิงก์ YouTube"
+        />
+        <button type="submit" className="btn-primary" style={{ flexShrink: 0 }}>
+          <Search size={17} />
+          {compact ? '' : 'ค้นหา'}
+        </button>
+      </form>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+          ค้นหาแบบ:
+        </span>
+        <div className="segmented" role="group" aria-label="ตัวกรองการค้นหา">
+          <button
+            type="button"
+            className={`segmented-btn ${!karaokeOnly ? 'active-gold' : ''}`}
+            onClick={() => {
+              setKaraokeOnly(false);
+              if (query.trim() && !looksLikeYouTubeUrl(query)) {
+                runSearch(null, false);
+              }
+            }}
+          >
+            ทั้งหมด (MV / เพลง)
+          </button>
+          <button
+            type="button"
+            className={`segmented-btn ${karaokeOnly ? 'active-gold' : ''}`}
+            onClick={() => {
+              setKaraokeOnly(true);
+              if (query.trim() && !looksLikeYouTubeUrl(query)) {
+                runSearch(null, true);
+              }
+            }}
+          >
+            + คาราโอเกะ
+          </button>
+        </div>
+      </div>
+
+      {searching && (
+        <p style={{ color: 'var(--text-muted)', textAlign: 'center', margin: '8px 0' }}>
+          กำลังค้นหาจาก YouTube...
+        </p>
+      )}
+      {errorMsg && (
+        <p style={{ color: 'var(--alert-coral)', fontSize: 'var(--text-sm)', margin: 0 }}>
+          {errorMsg}
+        </p>
+      )}
+
+      {resolvedVideo && (
+        <div className="surface-panel" style={{ padding: 12 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              color: 'var(--accent-gold)',
+              fontSize: 'var(--text-sm)',
+              fontWeight: 600,
+              marginBottom: 8,
+            }}
+          >
+            <Link2 size={14} />
+            ลิงก์ YouTube พร้อมเล่น
+          </div>
+          <SearchVideoRow
+            video={resolvedVideo}
+            added={Boolean(addedIds[resolvedVideo.videoId])}
+            onAdd={() => handleAdd(resolvedVideo)}
+          />
+        </div>
+      )}
+
+      {!searching && results.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            maxHeight: compact ? 280 : undefined,
+            overflowY: compact ? 'auto' : undefined,
+          }}
+        >
+          {results.map((video) => (
+            <div key={video.videoId} className="surface-panel" style={{ padding: 10 }}>
+              <SearchVideoRow
+                video={video}
+                added={Boolean(addedIds[video.videoId])}
+                onAdd={() => handleAdd(video)}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SearchVideoRow({ video, added, onAdd }) {
+  return (
+    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+      <img
+        src={video.thumbnail}
+        alt=""
+        width={88}
+        height={54}
+        style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+      />
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div
+          style={{
+            fontWeight: 600,
+            fontSize: 'var(--text-sm)',
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+          }}
+        >
+          {video.title}
+        </div>
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: 2 }}>
+          {video.channel}
+          {video.durationText ? ` • ${video.durationText}` : ''}
+        </div>
+      </div>
+      <button
+        type="button"
+        className={added ? 'btn-secondary' : 'btn-primary'}
+        style={{ padding: '7px 11px', flexShrink: 0, fontSize: 'var(--text-sm)' }}
+        onClick={onAdd}
+      >
+        <Plus size={15} />
+        {added ? 'แล้ว' : 'คิว'}
+      </button>
+    </div>
+  );
+}

@@ -27,6 +27,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     () => sessionStorage.getItem('karaoke_host_pin') || ''
   );
   const [pinVerified, setPinVerified] = useState(false);
+  const [isLocalHost, setIsLocalHost] = useState(false);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -57,6 +58,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
       setConnected(false);
     });
 
+    socket.on('session:info', (info) => {
+      setIsLocalHost(Boolean(info?.isLocal));
+    });
+
     socket.on('state:update', (nextState) => {
       setState(nextState);
       if (nextState?.scheduleState) {
@@ -80,10 +85,19 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     };
   }, [isTv]);
 
-  // Verify stored PIN against server on load if PIN is enabled
+  // Check localhost auto-unlock & verify stored PIN
+  useEffect(() => {
+    fetch('/api/auth/status')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.isLocal) setIsLocalHost(true);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (!state?.settings) return;
-    if (!state.settings.pinEnabled) {
+    if (isLocalHost || !state.settings.pinEnabled) {
       setPinVerified(true);
       return;
     }
@@ -105,7 +119,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
         }
       })
       .catch(() => {});
-  }, [state?.settings?.pinEnabled, hostPin]);
+  }, [state?.settings?.pinEnabled, hostPin, isLocalHost]);
 
   const emitAck = useCallback(
     (event, payload = {}) =>
@@ -146,7 +160,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     setPinVerified(false);
   }, []);
 
-  const isHostUnlocked = Boolean(!state?.settings?.pinEnabled || pinVerified);
+  const isHostUnlocked = Boolean(isLocalHost || !state?.settings?.pinEnabled || pinVerified);
 
   const addSong = useCallback(
     (video) =>
@@ -225,8 +239,8 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     [emitAck, hostPin]
   );
 
-  const emitTvSongEnded = useCallback(() => {
-    socketRef.current?.emit('tv:song-ended');
+  const emitTvSongEnded = useCallback((videoId) => {
+    socketRef.current?.emit('tv:song-ended', { videoId });
   }, []);
 
   const emitTvSongError = useCallback((videoId, code) => {
@@ -248,6 +262,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     singerName,
     setSingerName,
     hostPin,
+    isLocalHost,
     isHostUnlocked,
     verifyPin,
     logoutHost,

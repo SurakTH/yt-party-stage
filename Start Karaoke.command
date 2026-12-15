@@ -47,10 +47,9 @@ for i in $(seq 1 30); do
   sleep 0.5
 done
 
-open "http://localhost:3456/host"
 open "http://localhost:3456/tv"
 
 echo ""
-echo "เปิดหน้าจอทีวี (/tv) และหน้าควบคุม (/host) ในเบราว์เซอร์แล้ว!"
+echo "เปิดหน้าจอหลัก (http://localhost:3456/tv) ในเบราว์เซอร์แล้ว!"
 echo "หมายเหตุ: เปิดหน้าต่างนี้ทิ้งไว้ระหว่างใช้งาน (กด Ctrl+C หรือปิดหน้าต่างเพื่อหยุด)"
 wait "$SERVER_PID"
