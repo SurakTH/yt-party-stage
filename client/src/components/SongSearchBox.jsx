@@ -10,9 +10,10 @@ export function SongSearchBox({
   onAddSong,
   placeholder = 'พิมพ์ชื่อเพลง / MV หรือวางลิงก์ YouTube...',
   compact = false,
+  targetLabel = '',
 }) {
   const [query, setQuery] = useState('');
-  const [karaokeOnly, setKaraokeOnly] = useState(false); // Default: ALL YouTube videos
+  const [karaokeOnly, setKaraokeOnly] = useState(false);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState([]);
   const [resolvedVideo, setResolvedVideo] = useState(null);
@@ -87,7 +88,13 @@ export function SongSearchBox({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {targetLabel && (
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)' }}>
+          กำลังเพิ่มเข้าคิว: <strong>{targetLabel}</strong>
+        </div>
+      )}
+
       <form onSubmit={runSearch} style={{ display: 'flex', gap: 8 }}>
         <input
           className="field-input"
@@ -97,7 +104,7 @@ export function SongSearchBox({
           aria-label="ค้นหาเพลงหรือวางลิงก์ YouTube"
         />
         <button type="submit" className="btn-primary" style={{ flexShrink: 0 }}>
-          <Search size={17} />
+          <Search size={18} />
           {compact ? '' : 'ค้นหา'}
         </button>
       </form>
@@ -110,8 +117,8 @@ export function SongSearchBox({
           gap: 8,
         }}
       >
-        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-          ค้นหาแบบ:
+        <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+          โหมดค้นหา:
         </span>
         <div className="segmented" role="group" aria-label="ตัวกรองการค้นหา">
           <button
@@ -142,12 +149,12 @@ export function SongSearchBox({
       </div>
 
       {searching && (
-        <p style={{ color: 'var(--text-muted)', textAlign: 'center', margin: '8px 0' }}>
+        <p style={{ color: 'var(--text-mist)', textAlign: 'center', margin: '8px 0' }}>
           กำลังค้นหาจาก YouTube...
         </p>
       )}
       {errorMsg && (
-        <p style={{ color: 'var(--alert-coral)', fontSize: 'var(--text-sm)', margin: 0 }}>
+        <p style={{ color: 'var(--crimson)', fontSize: 'var(--text-sm)', margin: 0 }}>
           {errorMsg}
         </p>
       )}
@@ -159,14 +166,14 @@ export function SongSearchBox({
               display: 'flex',
               alignItems: 'center',
               gap: 6,
-              color: 'var(--accent-gold)',
+              color: 'var(--champagne)',
               fontSize: 'var(--text-sm)',
               fontWeight: 600,
               marginBottom: 8,
             }}
           >
-            <Link2 size={14} />
-            ลิงก์ YouTube พร้อมเล่น
+            <Link2 size={15} />
+            ลิงก์ YouTube พร้อมเพิ่มลงคิว
           </div>
           <SearchVideoRow
             video={resolvedVideo}
@@ -181,13 +188,13 @@ export function SongSearchBox({
           style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: 8,
+            gap: 10,
             maxHeight: compact ? 280 : undefined,
             overflowY: compact ? 'auto' : undefined,
           }}
         >
           {results.map((video) => (
-            <div key={video.videoId} className="surface-panel" style={{ padding: 10 }}>
+            <div key={video.videoId} className="surface-panel" style={{ padding: 12 }}>
               <SearchVideoRow
                 video={video}
                 added={Boolean(addedIds[video.videoId])}
@@ -203,19 +210,19 @@ export function SongSearchBox({
 
 function SearchVideoRow({ video, added, onAdd }) {
   return (
-    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+    <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
       <img
         src={video.thumbnail}
         alt=""
-        width={88}
-        height={54}
-        style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+        width={92}
+        height={56}
+        style={{ borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
       />
       <div style={{ minWidth: 0, flex: 1 }}>
         <div
           style={{
             fontWeight: 600,
-            fontSize: 'var(--text-sm)',
+            fontSize: 'var(--text-body)',
             display: '-webkit-box',
             WebkitLineClamp: 2,
             WebkitBoxOrient: 'vertical',
@@ -224,7 +231,7 @@ function SearchVideoRow({ video, added, onAdd }) {
         >
           {video.title}
         </div>
-        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginTop: 2 }}>
+        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginTop: 2 }}>
           {video.channel}
           {video.durationText ? ` • ${video.durationText}` : ''}
         </div>
@@ -232,11 +239,11 @@ function SearchVideoRow({ video, added, onAdd }) {
       <button
         type="button"
         className={added ? 'btn-secondary' : 'btn-primary'}
-        style={{ padding: '7px 11px', flexShrink: 0, fontSize: 'var(--text-sm)' }}
+        style={{ minHeight: 42, padding: '8px 14px', flexShrink: 0 }}
         onClick={onAdd}
       >
-        <Plus size={15} />
-        {added ? 'แล้ว' : 'คิว'}
+        <Plus size={16} />
+        {added ? 'แล้ว' : 'เพิ่ม'}
       </button>
     </div>
   );

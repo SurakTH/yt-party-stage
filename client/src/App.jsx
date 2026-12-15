@@ -1,5 +1,4 @@
 import { TvPage } from './pages/TvPage.jsx';
-import { HostPage } from './pages/HostPage.jsx';
 import { RemotePage } from './pages/RemotePage.jsx';
 
 export function App() {
@@ -9,9 +8,9 @@ export function App() {
     return <TvPage />;
   }
   if (path === '/host') {
-    return <HostPage />;
+    return <RemotePage defaultTab="host" />;
   }
-  return <RemotePage />;
+  return <RemotePage defaultTab="search" />;
 }
 
 export default App;

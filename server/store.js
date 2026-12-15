@@ -6,8 +6,24 @@ export function getNewYearPreset() {
   return [
     {
       id: 'slot-ny-1',
-      title: 'คาราโอเกะ & MV ปาร์ตี้',
+      title: 'รอบอุ่นเครื่อง • เพลงชิล & MV',
       startTime: '20:00',
+      endTime: '22:00',
+      mode: 'karaoke',
+      transitionMode: 'finish_song',
+      youtubeUrl: '',
+      youtubeVideoId: '',
+      screenTitle: '',
+      screenSubtitle: '',
+      screenBgImage: '',
+      countdownMode: 'clock',
+      countdownTargetTime: '22:00',
+      enabled: true,
+    },
+    {
+      id: 'slot-ny-2',
+      title: 'คาราโอเกะเดือดก่อนเคาน์ดาวน์',
+      startTime: '22:00',
       endTime: '23:50',
       mode: 'karaoke',
       transitionMode: 'hard_cut',
@@ -17,45 +33,29 @@ export function getNewYearPreset() {
       screenSubtitle: '',
       screenBgImage: '',
       countdownMode: 'clock',
-      countdownTargetTime: '00:00',
+      countdownTargetTime: '23:50',
       enabled: true,
     },
     {
-      id: 'slot-ny-2',
-      title: 'ไลฟ์สดเคาน์ดาวน์ดูพลุ 2027',
+      id: 'slot-ny-3',
+      title: 'เคาน์ดาวน์ดูพลุ 2027',
       startTime: '23:50',
       endTime: '00:15',
       mode: 'youtube_live',
       transitionMode: 'hard_cut',
       youtubeUrl: '',
       youtubeVideoId: '',
-      screenTitle: '',
-      screenSubtitle: '',
+      screenTitle: 'สวัสดีปีใหม่ 2027',
+      screenSubtitle: 'ขอให้ทุกคนมีความสุขตลอดปี!',
       screenBgImage: '',
       countdownMode: 'target',
       countdownTargetTime: '00:00',
       enabled: true,
     },
     {
-      id: 'slot-ny-3',
-      title: 'Happy New Year 2027',
-      startTime: '00:15',
-      endTime: '00:30',
-      mode: 'custom_screen',
-      transitionMode: 'hard_cut',
-      youtubeUrl: '',
-      youtubeVideoId: '',
-      screenTitle: 'สวัสดีปีใหม่ 2027',
-      screenSubtitle: 'ขอให้ทุกคนมีความสุขตลอดปี เตรียมลุยต่อรอบดึก!',
-      screenBgImage: '',
-      countdownMode: 'clock',
-      countdownTargetTime: '00:30',
-      enabled: true,
-    },
-    {
       id: 'slot-ny-4',
-      title: 'Afterparty คาราโอเกะรอบดึก',
-      startTime: '00:30',
+      title: 'Afterparty ฉลองปีใหม่',
+      startTime: '00:15',
       endTime: '02:30',
       mode: 'karaoke',
       transitionMode: 'finish_song',
@@ -126,7 +126,9 @@ export function getCasualPartyPreset() {
 
 export function createDefaultState() {
   return {
-    queue: [],
+    queues: {
+      freeplay: [],
+    },
     nowPlaying: null,
     playerState: {
       isPlaying: false,
@@ -148,11 +150,17 @@ export function createDefaultState() {
       pendingSlotId: null,
     },
     settings: {
-      roomTitle: 'Party Karaoke & MV',
+      roomTitle: 'Happy New Year 2027 • Party Karaoke',
       hostPin: '1234',
       pinEnabled: true,
       networkMode: 'lan',
       customHost: '',
+      voice: {
+        enabled: true,
+        announceWarnings: true,
+        announceCountdown10: true,
+        announceNextSong: false,
+      },
     },
   };
 }
@@ -176,8 +184,17 @@ export class StateStore {
       }
       const raw = fs.readFileSync(this.dataFilePath, 'utf8');
       const parsed = JSON.parse(raw);
+
+      // Migrate legacy flat queue[] -> queues.freeplay
+      let queues = { freeplay: [] };
+      if (parsed.queues && typeof parsed.queues === 'object') {
+        queues = { freeplay: [], ...parsed.queues };
+      } else if (Array.isArray(parsed.queue)) {
+        queues = { freeplay: parsed.queue };
+      }
+
       return {
-        queue: Array.isArray(parsed.queue) ? parsed.queue : defaults.queue,
+        queues,
         nowPlaying: parsed.nowPlaying || null,
         playerState: {
           ...defaults.playerState,
@@ -195,6 +212,10 @@ export class StateStore {
         settings: {
           ...defaults.settings,
           ...(parsed.settings || {}),
+          voice: {
+            ...defaults.settings.voice,
+            ...(parsed.settings?.voice || {}),
+          },
         },
       };
     } catch {

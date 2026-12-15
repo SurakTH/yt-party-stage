@@ -17,7 +17,8 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const [state, setState] = useState(null);
   const [scheduleTick, setScheduleTick] = useState(null);
   const [toast, setToast] = useState(null);
-  const [tvErrorNotice, setTvErrorNotice] = useState(null);
+  const [testCountdownEvent, setTestCountdownEvent] = useState(null);
+  const [transitionEvent, setTransitionEvent] = useState(null);
 
   const clientId = useMemo(() => getOrCreateClientId(), []);
   const [singerName, setSingerNameState] = useState(
@@ -73,11 +74,12 @@ export function useKaraokeSocket({ isTv = false } = {}) {
       setScheduleTick(tick);
     });
 
-    socket.on('tv:error-notice', (notice) => {
-      setTvErrorNotice(notice);
-      setTimeout(() => {
-        setTvErrorNotice((curr) => (curr?.at === notice?.at ? null : curr));
-      }, 5000);
+    socket.on('schedule:transition', (ev) => {
+      setTransitionEvent({ ...ev, at: Date.now() });
+    });
+
+    socket.on('event:test-countdown', (ev) => {
+      setTestCountdownEvent({ ...ev, at: Date.now() });
     });
 
     return () => {
@@ -163,9 +165,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const isHostUnlocked = Boolean(isLocalHost || !state?.settings?.pinEnabled || pinVerified);
 
   const addSong = useCallback(
-    (video) =>
+    (video, queueKey) =>
       emitAck('queue:add', {
         ...video,
+        queueKey,
         singerName: singerName.trim() || 'เพื่อนในวง',
         clientId,
       }),
@@ -173,9 +176,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   );
 
   const removeSong = useCallback(
-    (songId) =>
+    (songId, queueKey) =>
       emitAck('queue:remove', {
         songId,
+        queueKey,
         clientId,
         pin: hostPin,
       }),
@@ -183,18 +187,23 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   );
 
   const reorderQueue = useCallback(
-    (fromIndex, toIndex) =>
-      emitAck('queue:reorder', { fromIndex, toIndex, pin: hostPin }),
+    (fromIndex, toIndex, queueKey) =>
+      emitAck('queue:reorder', { fromIndex, toIndex, queueKey, pin: hostPin }),
     [emitAck, hostPin]
   );
 
   const playNext = useCallback(
-    (songId) => emitAck('queue:play-next', { songId, pin: hostPin }),
+    (songId, queueKey) => emitAck('queue:play-next', { songId, queueKey, pin: hostPin }),
     [emitAck, hostPin]
   );
 
   const clearQueue = useCallback(
-    () => emitAck('queue:clear', { pin: hostPin }),
+    (queueKey) => emitAck('queue:clear', { queueKey, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const triggerTestCountdown = useCallback(
+    (title) => emitAck('tv:test-countdown', { title, pin: hostPin }),
     [emitAck, hostPin]
   );
 
@@ -257,7 +266,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     scheduleState: scheduleTick || state?.scheduleState || null,
     toast,
     showToast,
-    tvErrorNotice,
+    testCountdownEvent,
+    clearTestCountdownEvent: () => setTestCountdownEvent(null),
+    transitionEvent,
+    clearTransitionEvent: () => setTransitionEvent(null),
     clientId,
     singerName,
     setSingerName,
@@ -279,6 +291,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     clearOverride,
     loadPreset,
     updateSettings,
+    triggerTestCountdown,
     emitTvSongEnded,
     emitTvSongError,
     emitTvToggleQr,

@@ -132,10 +132,42 @@ export function createKaraokeServer(options = {}) {
     return buildJoinUrls(getActualPort(), store.state.settings, netInfo);
   }
 
+  function getActiveQueueKey(evalState = lastScheduleEval) {
+    return evalState?.enabled && evalState?.activeSlot?.mode === 'karaoke'
+      ? evalState.activeSlot.id
+      : 'freeplay';
+  }
+
+  function getQueueList(queueKey = getActiveQueueKey()) {
+    if (!store.state.queues || typeof store.state.queues !== 'object') {
+      store.state.queues = { freeplay: [] };
+    }
+    if (!Array.isArray(store.state.queues[queueKey])) {
+      store.state.queues[queueKey] = [];
+    }
+    return store.state.queues[queueKey];
+  }
+
+  function isValidQueueKey(key) {
+    if (key === 'freeplay') return true;
+    return store.state.schedule.some((s) => s.id === key && s.mode === 'karaoke');
+  }
+
   function buildPublicState() {
     const { hostPin: _redacted, ...safeSettings } = store.state.settings;
+    const activeQueueKey = getActiveQueueKey();
+    const queues = {
+      freeplay: getQueueList('freeplay'),
+    };
+    for (const slot of store.state.schedule) {
+      if (slot.mode === 'karaoke') {
+        queues[slot.id] = getQueueList(slot.id);
+      }
+    }
     return {
-      queue: store.state.queue,
+      activeQueueKey,
+      queues,
+      queue: queues[activeQueueKey] || [],
       nowPlaying: store.state.nowPlaying,
       playerState: store.state.playerState,
       schedule: store.state.schedule,
@@ -150,8 +182,9 @@ export function createKaraokeServer(options = {}) {
     io.emit('state:update', buildPublicState());
   }
 
-  function promoteNextSong(autoPlay = true) {
-    const next = store.state.queue.shift() || null;
+  function promoteNextSong(autoPlay = true, queueKey = getActiveQueueKey()) {
+    const list = getQueueList(queueKey);
+    const next = list.shift() || null;
     store.state.nowPlaying = next;
     store.state.playerState.isPlaying = Boolean(next && autoPlay);
     store.state.playerState.lastError = null;
@@ -159,6 +192,22 @@ export function createKaraokeServer(options = {}) {
       store.state.playerState.playbackNonce += 1;
     }
     store.save();
+  }
+
+  function applyActivityQueueTransition(prevEval, nextEval) {
+    const prevKey = getActiveQueueKey(prevEval);
+    const nextKey = getActiveQueueKey(nextEval);
+
+    if (nextEval.effectiveMode !== 'karaoke') {
+      store.state.playerState.isPlaying = false;
+      return;
+    }
+
+    if (prevEval.effectiveMode !== 'karaoke' || prevKey !== nextKey) {
+      promoteNextSong(true, nextKey);
+    } else if (!store.state.nowPlaying && getQueueList(nextKey).length > 0) {
+      promoteNextSong(true, nextKey);
+    }
   }
 
   function sanitizeScheduleSlots(rawSlots) {
@@ -376,15 +425,16 @@ export function createKaraokeServer(options = {}) {
         return;
       }
       if (store.state.scheduleRuntime.waitingForSongEnd) {
+        const prevEval = lastScheduleEval;
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
-        store.state.playerState.isPlaying = false;
-        store.save();
         lastScheduleEval = computeScheduleState(
           new Date(),
           store.state.schedule,
           store.state.scheduleRuntime
         );
+        applyActivityQueueTransition(prevEval, lastScheduleEval);
+        store.save();
         io.emit('schedule:transition', {
           mode: lastScheduleEval.effectiveMode,
           slot: lastScheduleEval.activeSlot,
@@ -393,8 +443,17 @@ export function createKaraokeServer(options = {}) {
         return;
       }
 
-      promoteNextSong(true);
+      promoteNextSong(true, getActiveQueueKey());
       broadcastState();
+    });
+
+    socket.on('tv:test-countdown', (payload = {}, ack) => {
+      const auth = isHostAuthorized(payload.pin, ip);
+      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
+      io.emit('event:test-countdown', {
+        title: sanitizeText(payload.title, 80) || 'เคาน์ดาวน์ดูพลุ 2027',
+      });
+      ack?.({ ok: true });
     });
 
     socket.on('tv:song-error', (payload = {}) => {
@@ -420,9 +479,15 @@ export function createKaraokeServer(options = {}) {
       if (!videoId || !YOUTUBE_ID_RE.test(videoId)) {
         return ack?.({ ok: false, error: 'รหัสวิดีโอ YouTube ไม่ถูกต้อง' });
       }
+      const activeKey = getActiveQueueKey();
+      const requestedKey = sanitizeText(payload.queueKey, 40);
+      const targetKey =
+        requestedKey && isValidQueueKey(requestedKey) ? requestedKey : activeKey;
+
       const song = {
         id: nanoid(10),
         videoId,
+        queueKey: targetKey,
         title: sanitizeText(payload.title, 140) || `YouTube (${videoId})`,
         channel: sanitizeText(payload.channel, 80) || 'YouTube',
         durationText: sanitizeText(payload.durationText, 20),
@@ -436,31 +501,51 @@ export function createKaraokeServer(options = {}) {
       };
 
       const inKaraokeMode = lastScheduleEval.effectiveMode === 'karaoke';
-      if (!store.state.nowPlaying && inKaraokeMode) {
+      if (targetKey === activeKey && !store.state.nowPlaying && inKaraokeMode) {
         store.state.nowPlaying = song;
         store.state.playerState.isPlaying = true;
         store.state.playerState.lastError = null;
         store.state.playerState.playbackNonce += 1;
       } else {
-        store.state.queue.push(song);
+        getQueueList(targetKey).push(song);
       }
 
       store.save();
       broadcastState();
-      ack?.({ ok: true, song });
+      ack?.({ ok: true, song, queueKey: targetKey });
     });
 
     socket.on('queue:remove', (payload = {}, ack) => {
       const songId = sanitizeText(payload.songId, 40);
       if (!songId) return ack?.({ ok: false, error: 'ไม่พบรหัสเพลง' });
 
-      const idx = store.state.queue.findIndex((s) => s.id === songId);
-      if (idx === -1) return ack?.({ ok: false, error: 'ไม่พบเพลงในคิว' });
+      let targetList = null;
+      let idx = -1;
+      const requestedKey = sanitizeText(payload.queueKey, 40);
+      if (requestedKey) {
+        const list = getQueueList(requestedKey);
+        idx = list.findIndex((s) => s.id === songId);
+        if (idx !== -1) targetList = list;
+      } else {
+        for (const key of Object.keys(store.state.queues || {})) {
+          const list = getQueueList(key);
+          const foundIdx = list.findIndex((s) => s.id === songId);
+          if (foundIdx !== -1) {
+            targetList = list;
+            idx = foundIdx;
+            break;
+          }
+        }
+      }
 
-      const target = store.state.queue[idx];
+      if (!targetList || idx === -1) return ack?.({ ok: false, error: 'ไม่พบเพลงในคิว' });
+
+      const target = targetList[idx];
       const isOwnSong =
         payload.clientId && target.clientId && target.clientId === payload.clientId;
-      const hostAuth = payload.pin ? isHostAuthorized(payload.pin, ip) : { ok: !store.state.settings.pinEnabled };
+      const hostAuth = payload.pin
+        ? isHostAuthorized(payload.pin, ip)
+        : isHostAuthorized('', ip, { allowLocal: true });
 
       if (!isOwnSong && !hostAuth.ok) {
         return ack?.({
@@ -469,7 +554,7 @@ export function createKaraokeServer(options = {}) {
         });
       }
 
-      store.state.queue.splice(idx, 1);
+      targetList.splice(idx, 1);
       store.save();
       broadcastState();
       ack?.({ ok: true });
@@ -479,19 +564,21 @@ export function createKaraokeServer(options = {}) {
       const auth = isHostAuthorized(payload.pin, ip);
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
+      const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
+      const list = getQueueList(targetKey);
       const { fromIndex, toIndex } = payload;
       if (
         !Number.isInteger(fromIndex) ||
         !Number.isInteger(toIndex) ||
         fromIndex < 0 ||
         toIndex < 0 ||
-        fromIndex >= store.state.queue.length ||
-        toIndex >= store.state.queue.length
+        fromIndex >= list.length ||
+        toIndex >= list.length
       ) {
         return ack?.({ ok: false, error: 'ตำแหน่งคิวไม่ถูกต้อง' });
       }
-      const [moved] = store.state.queue.splice(fromIndex, 1);
-      store.state.queue.splice(toIndex, 0, moved);
+      const [moved] = list.splice(fromIndex, 1);
+      list.splice(toIndex, 0, moved);
       store.save();
       broadcastState();
       ack?.({ ok: true });
@@ -501,10 +588,12 @@ export function createKaraokeServer(options = {}) {
       const auth = isHostAuthorized(payload.pin, ip);
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
-      const idx = store.state.queue.findIndex((s) => s.id === payload.songId);
+      const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
+      const list = getQueueList(targetKey);
+      const idx = list.findIndex((s) => s.id === payload.songId);
       if (idx === -1) return ack?.({ ok: false, error: 'ไม่พบเพลงในคิว' });
-      const [item] = store.state.queue.splice(idx, 1);
-      store.state.queue.unshift(item);
+      const [item] = list.splice(idx, 1);
+      list.unshift(item);
       store.save();
       broadcastState();
       ack?.({ ok: true });
@@ -514,7 +603,8 @@ export function createKaraokeServer(options = {}) {
       const auth = isHostAuthorized(payload.pin, ip);
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
-      store.state.queue = [];
+      const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
+      store.state.queues[targetKey] = [];
       store.save();
       broadcastState();
       ack?.({ ok: true });
@@ -526,8 +616,8 @@ export function createKaraokeServer(options = {}) {
 
       switch (payload.command) {
         case 'play':
-          if (!store.state.nowPlaying && store.state.queue.length > 0) {
-            promoteNextSong(true);
+          if (!store.state.nowPlaying && getQueueList().length > 0) {
+            promoteNextSong(true, getActiveQueueKey());
           } else {
             store.state.playerState.isPlaying = true;
           }
@@ -536,7 +626,7 @@ export function createKaraokeServer(options = {}) {
           store.state.playerState.isPlaying = false;
           break;
         case 'skip':
-          promoteNextSong(true);
+          promoteNextSong(true, getActiveQueueKey());
           break;
         case 'replay':
           if (store.state.nowPlaying) {
@@ -592,11 +682,13 @@ export function createKaraokeServer(options = {}) {
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
       }
+      const prevEval = lastScheduleEval;
       lastScheduleEval = computeScheduleState(
         new Date(),
         store.state.schedule,
         store.state.scheduleRuntime
       );
+      applyActivityQueueTransition(prevEval, lastScheduleEval);
       store.save();
       broadcastState();
       ack?.({ ok: true });
@@ -656,11 +748,13 @@ export function createKaraokeServer(options = {}) {
         return ack?.({ ok: false, error: 'โหมด override ไม่ถูกต้อง' });
       }
 
+      const prevOverrideEval = lastScheduleEval;
       lastScheduleEval = computeScheduleState(
         new Date(),
         store.state.schedule,
         store.state.scheduleRuntime
       );
+      applyActivityQueueTransition(prevOverrideEval, lastScheduleEval);
       store.save();
       io.emit('schedule:transition', {
         mode: lastScheduleEval.effectiveMode,
@@ -679,11 +773,13 @@ export function createKaraokeServer(options = {}) {
       store.state.scheduleRuntime.holdSlotId = null;
       store.state.scheduleRuntime.waitingForSongEnd = false;
       store.state.scheduleRuntime.pendingSlotId = null;
+      const prevClearEval = lastScheduleEval;
       lastScheduleEval = computeScheduleState(
         new Date(),
         store.state.schedule,
         store.state.scheduleRuntime
       );
+      applyActivityQueueTransition(prevClearEval, lastScheduleEval);
       store.save();
       broadcastState();
       ack?.({ ok: true });
@@ -701,11 +797,13 @@ export function createKaraokeServer(options = {}) {
       store.state.scheduleRuntime.extendMinutes = 0;
       store.state.scheduleRuntime.waitingForSongEnd = false;
       store.state.scheduleRuntime.pendingSlotId = null;
+      const prevPresetEval = lastScheduleEval;
       lastScheduleEval = computeScheduleState(
         new Date(),
         store.state.schedule,
         store.state.scheduleRuntime
       );
+      applyActivityQueueTransition(prevPresetEval, lastScheduleEval);
       store.save();
       broadcastState();
       ack?.({ ok: true });
@@ -717,7 +815,7 @@ export function createKaraokeServer(options = {}) {
 
       const s = store.state.settings;
       if (typeof payload.roomTitle === 'string') {
-        s.roomTitle = sanitizeText(payload.roomTitle, 60) || 'Party Karaoke & MV';
+        s.roomTitle = sanitizeText(payload.roomTitle, 60) || 'Happy New Year 2027 • Party Karaoke';
       }
       if (typeof payload.pinEnabled === 'boolean') {
         s.pinEnabled = payload.pinEnabled;
@@ -734,6 +832,23 @@ export function createKaraokeServer(options = {}) {
       }
       if (typeof payload.customHost === 'string') {
         s.customHost = sanitizeText(payload.customHost, 120);
+      }
+      if (payload.voice && typeof payload.voice === 'object') {
+        s.voice = {
+          ...s.voice,
+          ...(typeof payload.voice.enabled === 'boolean'
+            ? { enabled: payload.voice.enabled }
+            : {}),
+          ...(typeof payload.voice.announceWarnings === 'boolean'
+            ? { announceWarnings: payload.voice.announceWarnings }
+            : {}),
+          ...(typeof payload.voice.announceCountdown10 === 'boolean'
+            ? { announceCountdown10: payload.voice.announceCountdown10 }
+            : {}),
+          ...(typeof payload.voice.announceNextSong === 'boolean'
+            ? { announceNextSong: payload.voice.announceNextSong }
+            : {}),
+        };
       }
 
       store.save();
@@ -812,11 +927,7 @@ export function createKaraokeServer(options = {}) {
         return lastScheduleEval;
       }
 
-      if (next.effectiveMode === 'karaoke' && !store.state.nowPlaying && store.state.queue.length > 0) {
-        promoteNextSong(true);
-      } else if (next.effectiveMode !== 'karaoke') {
-        store.state.playerState.isPlaying = false;
-      }
+      applyActivityQueueTransition(prev, next);
       store.save();
       lastScheduleEval = next;
       io.emit('schedule:transition', {

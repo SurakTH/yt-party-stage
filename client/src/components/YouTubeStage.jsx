@@ -27,6 +27,7 @@ export function YouTubeStage({
   videoId,
   isPlaying = true,
   volume = 85,
+  ducked = false,
   playbackNonce = 0,
   isLive = false,
   onEnded,
@@ -218,16 +219,17 @@ export function YouTubeStage({
     }
   }, [isPlaying]);
 
-  // Sync volume
+  // Sync volume (auto-ducks to 20% while Siri speaks)
   useEffect(() => {
     const player = playerRef.current;
     if (!player || !readyRef.current) return;
     try {
-      player.setVolume(volume);
+      const effectiveVol = ducked ? Math.min(volume, 20) : volume;
+      player.setVolume(effectiveVol);
     } catch {
       // ignore
     }
-  }, [volume]);
+  }, [volume, ducked]);
 
   const handleUnmuteClick = () => {
     const player = playerRef.current;

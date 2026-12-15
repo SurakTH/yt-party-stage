@@ -61,6 +61,7 @@ export function SchedulePanel({
   const isEnabled = Boolean(state?.scheduleRuntime?.enabled);
   const activeSlot = scheduleState?.activeSlot || null;
   const slots = state?.schedule || [];
+  const queues = state?.queues || {};
 
   const handleValidateUrl = async () => {
     if (!editingSlot?.youtubeUrl?.trim()) return;
@@ -134,33 +135,33 @@ export function SchedulePanel({
     if (res?.ok) {
       setEditingSlot(null);
       setUrlPreview(null);
-      showToast?.('บันทึกเวลาตั้งไว้แล้ว');
+      showToast?.('บันทึกกิจกรรมแล้ว');
     }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Alarm-like Master Status */}
-      <div className="surface-panel" style={{ padding: 14 }}>
+      {/* Master Status */}
+      <div className="surface-panel" style={{ padding: 16 }}>
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: 10,
+            gap: 12,
             flexWrap: 'wrap',
           }}
         >
           <div>
-            <div style={{ fontWeight: 600 }}>
-              {isEnabled ? 'เปิดตั้งเวลาอัตโนมัติอยู่' : 'โหมดเล่นเพลงอิสระ (ยังไม่เปิดตั้งเวลา)'}
+            <div style={{ fontWeight: 700, fontSize: 'var(--text-lg)' }}>
+              {isEnabled ? 'เปิดตารางกิจกรรมอัตโนมัติอยู่' : 'โหมดเล่นเพลงอิสระ'}
             </div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
               {isEnabled
                 ? activeSlot
-                  ? `กำลังแสดง: ${activeSlot.title} (เหลือ ${formatTimer(scheduleState?.remainingSeconds)})`
-                  : 'ยังไม่ถึงช่วงเวลาที่ตั้งไว้ ตอนนี้เปิดเพลงได้ตามปกติ'
-                : 'เปิดเพลงจากคิวได้ตลอด ไม่มีอะไรมาตัดขัดจังหวะ'}
+                  ? `กำลังอยู่ในช่วง: ${activeSlot.title} (เหลือ ${formatTimer(scheduleState?.remainingSeconds)})`
+                  : 'ยังไม่ถึงช่วงกิจกรรมถัดไป ตอนนี้เปิดเพลงได้ตามปกติ'
+                : 'เปิดเพลงได้เรื่อยๆ และยังสามารถจองเพลงเข้ากิจกรรมล่วงหน้าได้'}
             </div>
           </div>
 
@@ -168,17 +169,16 @@ export function SchedulePanel({
             className={isEnabled ? 'btn-primary' : 'btn-secondary'}
             onClick={() => toggleScheduleEnabled(!isEnabled)}
           >
-            {isEnabled ? 'เปิดอยู่ (กดเพื่อปิด)' : 'เปิดใช้ตั้งเวลา'}
+            {isEnabled ? 'กำลังเปิด (กดเพื่อปิด)' : 'เปิดใช้ตารางกิจกรรม'}
           </button>
         </div>
 
-        {/* Emergency Controls when schedule active or overridden */}
         {isEnabled && (activeSlot || scheduleState?.isOverridden) && (
           <div
             className="divider-row"
             style={{
-              marginTop: 12,
-              paddingTop: 12,
+              marginTop: 14,
+              paddingTop: 14,
               display: 'flex',
               gap: 8,
               flexWrap: 'wrap',
@@ -186,7 +186,7 @@ export function SchedulePanel({
           >
             {activeSlot && (
               <button className="btn-primary" onClick={() => extendSchedule(5)}>
-                +5 นาที
+                ต่อเวลา +5 นาที
               </button>
             )}
             {scheduleState?.nextSlot && (
@@ -194,20 +194,20 @@ export function SchedulePanel({
                 className="btn-secondary"
                 onClick={() => overrideSchedule('next_slot')}
               >
-                สลับช่วงถัดไปเลย
+                สลับไปช่วงถัดไปเลย
               </button>
             )}
             {scheduleState?.isOverridden && (
               <button className="btn-secondary" onClick={clearOverride}>
-                กลับสู่ตารางปกติ
+                กลับสู่เวลาปกติ
               </button>
             )}
           </div>
         )}
       </div>
 
-      {/* Quick 1-click actions */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {/* Quick actions */}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <button
           className="btn-primary"
           onClick={() => {
@@ -215,34 +215,33 @@ export function SchedulePanel({
             setUrlPreview(null);
           }}
         >
-          <Plus size={16} />
-          เพิ่มเวลาใหม่
+          <Plus size={18} />
+          เพิ่มกิจกรรมใหม่
         </button>
         <button
           className="btn-secondary"
           onClick={async () => {
             await loadPreset('newyear');
-            showToast?.('โหลดและเปิดใช้ตารางเคาน์ดาวน์ 23:50 แล้ว');
+            showToast?.('เปิดใช้ตารางปาร์ตี้ปีใหม่ 2027 แล้ว');
           }}
         >
-          <Sparkles size={16} color="var(--accent-gold)" />
-          ใช้ตารางเคาน์ดาวน์ 23:50 ดูพลุ
+          <Sparkles size={17} color="var(--champagne)" />
+          ใช้ตารางปาร์ตี้ปีใหม่ 2027
         </button>
       </div>
 
-      {/* Simple 3-step Add / Edit Form */}
+      {/* Add / Edit Activity Form */}
       {editingSlot && (
         <form onSubmit={handleSaveSlot} className="surface-panel" style={{ padding: 16 }}>
-          <h3 style={{ fontSize: 'var(--text-lg)', margin: '0 0 12px' }}>
+          <h3 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 14px' }}>
             {slots.some((s) => s.id === editingSlot.id)
-              ? 'แก้ไขเวลาที่ตั้งไว้'
-              : 'ตั้งเวลาใหม่'}
+              ? 'แก้ไขกิจกรรม'
+              : 'เพิ่มกิจกรรมใหม่'}
           </h3>
 
-          {/* Step 1: Time & Name */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
             <div>
-              <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 4 }}>
+              <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
                 เวลาเริ่ม
               </label>
               <input
@@ -256,7 +255,7 @@ export function SchedulePanel({
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 4 }}>
+              <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
                 เวลาจบ
               </label>
               <input
@@ -272,13 +271,13 @@ export function SchedulePanel({
           </div>
 
           <div style={{ marginBottom: 14 }}>
-            <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 4 }}>
-              ชื่อช่วงเวลา
+            <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
+              ชื่อกิจกรรม
             </label>
             <input
               required
               className="field-input"
-              placeholder="เช่น ไลฟ์สดเคาน์ดาวน์ดูพลุ"
+              placeholder="เช่น เคาน์ดาวน์ดูพลุ 2027"
               value={editingSlot.title}
               onChange={(e) =>
                 setEditingSlot({ ...editingSlot, title: e.target.value })
@@ -286,10 +285,9 @@ export function SchedulePanel({
             />
           </div>
 
-          {/* Step 2: What to show */}
           <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 6 }}>
-              ถึงเวลานี้แล้วให้จอทีวีเปิดอะไร?
+            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 6 }}>
+              กิจกรรมนี้ให้จอทีวีแสดงอะไร?
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
               <button
@@ -317,14 +315,14 @@ export function SchedulePanel({
                 onClick={() => setEditingSlot({ ...editingSlot, mode: 'custom_screen' })}
               >
                 <Clock size={18} />
-                หน้าจอนับถอยหลัง
+                จอนับถอยหลัง
               </button>
             </div>
           </div>
 
           {editingSlot.mode === 'youtube_live' && (
             <div style={{ marginBottom: 14 }}>
-              <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 4 }}>
+              <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
                 วางลิงก์ไลฟ์สดหรือคลิป YouTube
               </label>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -353,9 +351,9 @@ export function SchedulePanel({
                     alt=""
                     width={80}
                     height={46}
-                    style={{ borderRadius: 6, objectFit: 'cover' }}
+                    style={{ borderRadius: 8, objectFit: 'cover' }}
                   />
-                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--status-mint)' }}>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--mint)' }}>
                     {urlPreview.title}
                   </div>
                 </div>
@@ -367,7 +365,7 @@ export function SchedulePanel({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }}>
               <input
                 className="field-input"
-                placeholder="หัวข้อใหญ่ (เช่น สวัสดีปีใหม่ 2027)"
+                placeholder="หัวข้อใหญ่บนหน้าจอ"
                 value={editingSlot.screenTitle}
                 onChange={(e) =>
                   setEditingSlot({ ...editingSlot, screenTitle: e.target.value })
@@ -375,7 +373,7 @@ export function SchedulePanel({
               />
               <input
                 className="field-input"
-                placeholder="ข้อความรอง (เช่น พักเบรค 15 นาที)"
+                placeholder="ข้อความรอง"
                 value={editingSlot.screenSubtitle}
                 onChange={(e) =>
                   setEditingSlot({ ...editingSlot, screenSubtitle: e.target.value })
@@ -389,7 +387,7 @@ export function SchedulePanel({
                 }
               >
                 <option value="clock">แสดงนาฬิกาเวลาปัจจุบัน</option>
-                <option value="slot_end">นับถอยหลังจนจบช่วงนี้</option>
+                <option value="slot_end">นับถอยหลังจนจบกิจกรรมนี้</option>
                 <option value="target">นับถอยหลังถึงเวลาเป้าหมาย</option>
               </select>
               {editingSlot.countdownMode === 'target' && (
@@ -405,8 +403,7 @@ export function SchedulePanel({
             </div>
           )}
 
-          {/* Step 3: Optional details collapsed */}
-          <details style={{ marginBottom: 14, color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+          <details style={{ marginBottom: 14, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>
             <summary style={{ cursor: 'pointer', marginBottom: 8 }}>ตัวเลือกเพิ่มเติม</summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 6 }}>
               <div className="segmented">
@@ -448,7 +445,7 @@ export function SchedulePanel({
             </div>
           </details>
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 10 }}>
             <button type="submit" className="btn-primary">
               บันทึก
             </button>
@@ -466,79 +463,88 @@ export function SchedulePanel({
         </form>
       )}
 
-      {/* Alarm-like Slot List */}
-      <div className="surface-panel" style={{ padding: 14 }}>
+      {/* Activity Timeline Cards */}
+      <div className="surface-panel" style={{ padding: 16 }}>
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 8,
-            marginBottom: 10,
-            fontWeight: 600,
+            marginBottom: 12,
+            fontWeight: 700,
           }}
         >
-          <CalendarClock size={17} color="var(--accent-gold)" />
-          รายการเวลาที่ตั้งไว้ ({slots.length})
+          <CalendarClock size={18} color="var(--champagne)" />
+          ตารางกิจกรรม ({slots.length})
         </div>
 
         {slots.length === 0 ? (
-          <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-            ยังไม่มีรายการตั้งเวลา
+          <p style={{ margin: 0, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>
+            ยังไม่มีกิจกรรม
           </p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {slots.map((slot, idx) => {
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {slots.map((slot) => {
               const isCurrent = isEnabled && activeSlot?.id === slot.id;
+              const queuedCount =
+                slot.mode === 'karaoke' ? (queues[slot.id] || []).length : 0;
               return (
                 <div
                   key={slot.id}
-                  className={idx > 0 ? 'divider-row' : ''}
                   style={{
-                    padding: '10px 0',
+                    padding: 12,
+                    borderRadius: 14,
+                    background: isCurrent
+                      ? 'rgba(246, 210, 126, 0.12)'
+                      : 'rgba(6, 9, 22, 0.55)',
+                    border: isCurrent
+                      ? '1px solid var(--champagne)'
+                      : '1px solid var(--border-subtle)',
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     gap: 10,
-                    opacity: slot.enabled === false ? 0.5 : 1,
+                    flexWrap: 'wrap',
                   }}
                 >
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span
-                        className="tabular"
+                        className="tabular font-display"
                         style={{
                           fontWeight: 700,
-                          color: isCurrent ? 'var(--accent-gold)' : 'var(--text-primary)',
+                          color: isCurrent ? 'var(--champagne-bright)' : 'var(--text-ivory)',
                         }}
                       >
                         {slot.startTime}–{slot.endTime}
                       </span>
-                      <span style={{ fontWeight: 500 }}>{slot.title}</span>
+                      <strong>{slot.title}</strong>
                     </div>
-                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginTop: 2 }}>
                       {slot.mode === 'youtube_live'
                         ? slot.youtubeVideoId
-                          ? 'ไลฟ์สด/คลิป YouTube (พร้อมแล้ว)'
+                          ? 'ไลฟ์สด YouTube (พร้อมแล้ว)'
                           : 'ไลฟ์สด YouTube (ยังไม่ได้ใส่ลิงก์)'
                         : slot.mode === 'custom_screen'
                           ? 'หน้าจอข้อความ / นับถอยหลัง'
-                          : 'คิวเพลง YouTube'}
+                          : `คิวเพลงแยก (${queuedCount} เพลงจองไว้แล้ว)`}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                     <button
                       type="button"
-                      className="btn-icon"
-                      title="ลองแสดงบนจอทีวี"
+                      className="btn-secondary"
+                      style={{ minHeight: 38, padding: '6px 12px', fontSize: 'var(--text-sm)' }}
                       onClick={() => overrideSchedule('manual_slot', slot.id)}
                     >
                       <Eye size={15} />
+                      ลองแสดง
                     </button>
                     <button
                       type="button"
                       className="btn-secondary"
-                      style={{ padding: '6px 10px', fontSize: 'var(--text-sm)' }}
+                      style={{ minHeight: 38, padding: '6px 12px', fontSize: 'var(--text-sm)' }}
                       onClick={() => {
                         setEditingSlot({ ...slot });
                         setUrlPreview(null);
@@ -549,10 +555,11 @@ export function SchedulePanel({
                     <button
                       type="button"
                       className="btn-icon"
+                      style={{ width: 38, height: 38 }}
                       title="ลบ"
                       onClick={() => saveSchedule(slots.filter((s) => s.id !== slot.id))}
                     >
-                      <Trash2 size={15} color="var(--alert-coral)" />
+                      <Trash2 size={15} color="var(--crimson)" />
                     </button>
                   </div>
                 </div>
