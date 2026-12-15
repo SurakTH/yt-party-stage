@@ -1,16 +1,21 @@
+import { isSlotPassedInPartyDay, sortSlotsByPartyTime } from '../utils/partyTime.js';
+
 export function ActivitySelector({
   state,
+  scheduleState,
   selectedKey,
   onSelectKey,
 }) {
   if (!state) return null;
   const activeKey = state.activeQueueKey || 'freeplay';
   const queues = state.queues || { freeplay: [] };
-  const karaokeSlots = (state.schedule || []).filter(
-    (s) => s.enabled !== false && s.mode === 'karaoke'
+  const nowClock = scheduleState?.nowClock || state.scheduleState?.nowClock;
+  const karaokeSlots = sortSlotsByPartyTime(
+    (state.schedule || []).filter((s) => s.enabled !== false && s.mode === 'karaoke')
   );
 
-  // Build ordered pill items: Active queue first, then upcoming karaoke slots
+  // Build ordered pill items: Active queue ("ตอนนี้") ALWAYS leftmost,
+  // followed ONLY by upcoming / non-passed karaoke slots in party-day chronological order.
   const items = [];
   if (activeKey === 'freeplay') {
     items.push({
@@ -19,15 +24,26 @@ export function ActivitySelector({
       count: (queues.freeplay || []).length,
       isLive: true,
     });
+  } else {
+    const activeSlot = karaokeSlots.find((s) => s.id === activeKey);
+    if (activeSlot) {
+      items.push({
+        key: activeSlot.id,
+        label: `ตอนนี้ • ${activeSlot.title}`,
+        count: (queues[activeSlot.id] || []).length,
+        isLive: true,
+      });
+    }
   }
 
   for (const slot of karaokeSlots) {
-    const isNow = slot.id === activeKey;
+    if (slot.id === activeKey) continue;
+    if (isSlotPassedInPartyDay(slot, nowClock, activeKey)) continue;
     items.push({
       key: slot.id,
-      label: isNow ? `ตอนนี้ • ${slot.title}` : `${slot.startTime} ${slot.title}`,
+      label: `${slot.startTime} ${slot.title}`,
       count: (queues[slot.id] || []).length,
-      isLive: isNow,
+      isLive: false,
     });
   }
 

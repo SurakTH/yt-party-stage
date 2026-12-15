@@ -24,12 +24,14 @@ import {
 } from 'lucide-react';
 import { ActivitySelector } from '../components/ActivitySelector.jsx';
 import { FireworksCanvas } from '../components/FireworksCanvas.jsx';
+import { PlaybackSeekControls } from '../components/PlaybackSeekControls.jsx';
 import { QrCodeBox } from '../components/QrCodeBox.jsx';
 import { SchedulePanel } from '../components/SchedulePanel.jsx';
 import { SettingsPanel } from '../components/SettingsPanel.jsx';
 import { SongSearchBox } from '../components/SongSearchBox.jsx';
 import { YouTubeStage } from '../components/YouTubeStage.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
+import { getTargetCountdownSeconds, isSlotPassedInPartyDay } from '../utils/partyTime.js';
 import { speakCountdownDigit, speakThai } from '../utils/siriVoice.js';
 
 function formatTimer(totalSeconds) {
@@ -41,16 +43,6 @@ function formatTimer(totalSeconds) {
   const pad = (n) => String(n).padStart(2, '0');
   if (h > 0) return `${pad(h)}:${pad(m)}:${pad(s)}`;
   return `${pad(m)}:${pad(s)}`;
-}
-
-function getTargetCountdownSeconds(nowClock, targetHHMM) {
-  if (!nowClock || !targetHHMM) return null;
-  const [nh, nm, ns] = nowClock.split(':').map(Number);
-  const [th, tm] = targetHHMM.split(':').map(Number);
-  if ([nh, nm, ns, th, tm].some(Number.isNaN)) return null;
-  const nowSec = nh * 3600 + nm * 60 + ns;
-  const targetSec = th * 3600 + tm * 60;
-  return targetSec >= nowSec ? targetSec - nowSec : 86400 - nowSec + targetSec;
 }
 
 export function TvPage() {
@@ -84,6 +76,9 @@ export function TvPage() {
     emitTvSongEnded,
     emitTvSongError,
     emitTvToggleQr,
+    emitTvProgress,
+    playerProgress,
+    seekCommand,
   } = useKaraokeSocket({ isTv: true });
 
   const [drawer, setDrawer] = useState(null); // null | 'queue' | 'schedule' | 'settings'
@@ -142,11 +137,16 @@ export function TvPage() {
     };
   }, []);
 
-  // Keep selectedQueueKey synced with activeQueueKey (fixes Bug #4)
+  // Keep selectedQueueKey synced with activeQueueKey and non-passed slots
   useEffect(() => {
     const validKeys = new Set(
       (state?.schedule || [])
-        .filter((s) => s.enabled !== false && s.mode === 'karaoke')
+        .filter(
+          (s) =>
+            s.enabled !== false &&
+            s.mode === 'karaoke' &&
+            !isSlotPassedInPartyDay(s, scheduleState?.nowClock, activeQueueKey)
+        )
         .map((s) => s.id)
     );
     if (activeQueueKey === 'freeplay') validKeys.add('freeplay');
@@ -155,7 +155,7 @@ export function TvPage() {
       prevActiveKeyRef.current = activeQueueKey;
       setSelectedQueueKey(activeQueueKey);
     }
-  }, [activeQueueKey, state?.schedule, selectedQueueKey]);
+  }, [activeQueueKey, state?.schedule, scheduleState?.nowClock, selectedQueueKey]);
 
   useEffect(() => {
     if (drawer === 'queue') {
@@ -577,6 +577,12 @@ export function TvPage() {
       } else if (key === 'n' && effectiveMode === 'karaoke' && nowPlaying) {
         e.preventDefault();
         sendPlayerCmd('skip');
+      } else if (e.code === 'ArrowLeft' && effectiveMode === 'karaoke' && nowPlaying) {
+        e.preventDefault();
+        sendPlayerCmd('seek-relative', -10);
+      } else if (e.code === 'ArrowRight' && effectiveMode === 'karaoke' && nowPlaying) {
+        e.preventDefault();
+        sendPlayerCmd('seek-relative', 10);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -712,11 +718,20 @@ export function TvPage() {
                       {state.playerState.volume}%
                     </span>
                   </div>
+
+                  <PlaybackSeekControls
+                    nowPlaying={nowPlaying}
+                    progress={playerProgress}
+                    onSeekRelative={(delta) => sendPlayerCmd('seek-relative', delta)}
+                    onSeekTo={(sec) => sendPlayerCmd('seek-to', sec)}
+                    showToast={showToast}
+                  />
                 </div>
 
                 {/* Activity Selector for Pre-Queueing */}
                 <ActivitySelector
                   state={state}
+                  scheduleState={scheduleState}
                   selectedKey={selectedQueueKey}
                   onSelectKey={setSelectedQueueKey}
                 />
@@ -947,7 +962,8 @@ export function TvPage() {
                     : activeSlot.countdownMode === 'target'
                       ? getTargetCountdownSeconds(
                           scheduleState?.nowClock,
-                          activeSlot.countdownTargetTime
+                          activeSlot.countdownTargetTime,
+                          activeSlot
                         )
                       : null;
                 return sec !== null ? formatTimer(sec) : scheduleState?.nowClock || '00:00:00';
@@ -1074,6 +1090,10 @@ export function TvPage() {
             ducked={siriDucking || popupDucking}
             playbackNonce={state.playerState.playbackNonce}
             isLive={false}
+            seekCommand={seekCommand}
+            onProgress={({ videoId, currentTime, duration }) =>
+              emitTvProgress(videoId, currentTime, duration)
+            }
             onEnded={(vid) => emitTvSongEnded(vid)}
             onError={handleYouTubeError}
           />

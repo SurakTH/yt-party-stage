@@ -8,7 +8,11 @@ import { nanoid } from 'nanoid';
 import QRCode from 'qrcode';
 import { Server as SocketIOServer } from 'socket.io';
 import { buildJoinUrls, detectNetworkAddresses } from './network.js';
-import { computeScheduleState, parseTimeToSeconds } from './scheduler.js';
+import {
+  computeScheduleState,
+  parseTimeToSeconds,
+  sortSlotsByPartyTime,
+} from './scheduler.js';
 import {
   getCasualPartyPreset,
   getNewYearPreset,
@@ -178,6 +182,9 @@ export function createKaraokeServer(options = {}) {
     };
   }
 
+  let lastPlayerProgress = { videoId: '', currentTime: 0, duration: 0 };
+  let seekNonce = 0;
+
   function broadcastState() {
     io.emit('state:update', buildPublicState());
   }
@@ -191,6 +198,12 @@ export function createKaraokeServer(options = {}) {
     if (next) {
       store.state.playerState.playbackNonce += 1;
     }
+    lastPlayerProgress = {
+      videoId: next?.videoId || '',
+      currentTime: 0,
+      duration: 0,
+    };
+    io.emit('player:progress', lastPlayerProgress);
     store.save();
   }
 
@@ -264,7 +277,7 @@ export function createKaraokeServer(options = {}) {
         enabled: raw.enabled !== false,
       });
     }
-    return cleaned;
+    return sortSlotsByPartyTime(cleaned);
   }
 
   // Security headers
@@ -397,6 +410,7 @@ export function createKaraokeServer(options = {}) {
       isLocal: trustLocalhost && isLoopbackIp(ip),
     });
     socket.emit('state:update', buildPublicState());
+    socket.emit('player:progress', lastPlayerProgress);
 
     socket.on('tv:register', () => {
       tvSocketIds.add(socket.id);
@@ -417,6 +431,28 @@ export function createKaraokeServer(options = {}) {
       store.state.playerState.showQrOnTv = !store.state.playerState.showQrOnTv;
       store.save();
       broadcastState();
+    });
+
+    socket.on('tv:progress', (payload = {}) => {
+      if (!tvSocketIds.has(socket.id)) return;
+      const videoId = sanitizeText(payload.videoId, 20);
+      const currentTime = Number(payload.currentTime);
+      const duration = Number(payload.duration);
+      if (
+        !videoId ||
+        !Number.isFinite(currentTime) ||
+        currentTime < 0 ||
+        !Number.isFinite(duration) ||
+        duration < 0
+      ) {
+        return;
+      }
+      lastPlayerProgress = {
+        videoId,
+        currentTime: Math.floor(currentTime),
+        duration: Math.floor(duration),
+      };
+      io.emit('player:progress', lastPlayerProgress);
     });
 
     socket.on('tv:song-ended', (payload = {}) => {
@@ -659,8 +695,49 @@ export function createKaraokeServer(options = {}) {
           if (store.state.nowPlaying) {
             store.state.playerState.isPlaying = true;
             store.state.playerState.playbackNonce += 1;
+            lastPlayerProgress = {
+              videoId: store.state.nowPlaying.videoId,
+              currentTime: 0,
+              duration: lastPlayerProgress.duration || 0,
+            };
+            io.emit('player:progress', lastPlayerProgress);
           }
           break;
+        case 'seek-relative': {
+          if (!store.state.nowPlaying) {
+            return ack?.({ ok: false, error: 'ไม่มีคลิปที่กำลังเล่นอยู่' });
+          }
+          const delta = Number(payload.value);
+          if (!Number.isFinite(delta)) {
+            return ack?.({ ok: false, error: 'ค่าเวลาไม่ถูกต้อง' });
+          }
+          const clampedDelta = Math.max(-600, Math.min(600, Math.round(delta)));
+          seekNonce += 1;
+          io.emit('player:seek', {
+            nonce: seekNonce,
+            type: 'relative',
+            value: clampedDelta,
+            videoId: store.state.nowPlaying.videoId,
+          });
+          return ack?.({ ok: true });
+        }
+        case 'seek-to': {
+          if (!store.state.nowPlaying) {
+            return ack?.({ ok: false, error: 'ไม่มีคลิปที่กำลังเล่นอยู่' });
+          }
+          const target = Number(payload.value);
+          if (!Number.isFinite(target) || target < 0) {
+            return ack?.({ ok: false, error: 'เวลาปลายทางไม่ถูกต้อง' });
+          }
+          seekNonce += 1;
+          io.emit('player:seek', {
+            nonce: seekNonce,
+            type: 'absolute',
+            value: Math.floor(target),
+            videoId: store.state.nowPlaying.videoId,
+          });
+          return ack?.({ ok: true });
+        }
         case 'volume': {
           const vol = Math.min(100, Math.max(0, Number(payload.value) || 0));
           store.state.playerState.volume = vol;
@@ -687,6 +764,8 @@ export function createKaraokeServer(options = {}) {
 
       const prevEval = lastScheduleEval;
       store.state.schedule = sanitizeScheduleSlots(payload.slots);
+      store.state.scheduleRuntime.extendedSlotId = null;
+      store.state.scheduleRuntime.extendMinutes = 0;
       store.state.scheduleRuntime.waitingForSongEnd = false;
       store.state.scheduleRuntime.pendingSlotId = null;
       store.state.scheduleRuntime.waitingFromSlotId = null;
@@ -739,6 +818,9 @@ export function createKaraokeServer(options = {}) {
       const auth = isHostAuthorized(payload.pin, ip);
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
+      if (store.state.scheduleRuntime.overrideMode) {
+        return ack?.({ ok: false, error: 'กรุณากด "กลับสู่เวลาปกติ" ก่อนต่อเวลา' });
+      }
       const addMin = Math.min(120, Math.max(1, Number(payload.minutes) || 5));
       const targetSlotId = lastScheduleEval.activeSlot?.id;
       if (!targetSlotId) {

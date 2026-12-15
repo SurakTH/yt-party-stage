@@ -10,6 +10,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { isSlotPassedInPartyDay, sortSlotsByPartyTime } from '../utils/partyTime.js';
 
 function createEmptySlot() {
   return {
@@ -62,7 +63,7 @@ export function SchedulePanel({
 
   const isEnabled = Boolean(state?.scheduleRuntime?.enabled);
   const activeSlot = scheduleState?.activeSlot || null;
-  const slots = state?.schedule || [];
+  const slots = sortSlotsByPartyTime(state?.schedule || []);
   const queues = state?.queues || {};
 
   const handleValidateUrl = async () => {
@@ -173,6 +174,11 @@ export function SchedulePanel({
                   : 'ยังไม่ถึงช่วงกิจกรรมถัดไป ตอนนี้เปิดเพลงได้ตามปกติ'
                 : 'เปิดเพลงได้เรื่อยๆ และยังสามารถจองเพลงเข้ากิจกรรมล่วงหน้าได้'}
             </div>
+            {isEnabled && scheduleState?.extendedMinutes > 0 && (
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
+                กำลังต่อเวลา +{scheduleState.extendedMinutes} นาที (ถึงเวลาแล้วจะสลับเข้าช่วงถัดไปอัตโนมัติ)
+              </div>
+            )}
           </div>
 
           <button
@@ -194,7 +200,7 @@ export function SchedulePanel({
               flexWrap: 'wrap',
             }}
           >
-            {activeSlot && (
+            {activeSlot && !scheduleState?.isOverridden && (
               <button className="btn-primary" onClick={() => extendSchedule(5)}>
                 ต่อเวลา +5 นาที
               </button>
@@ -553,6 +559,10 @@ export function SchedulePanel({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {slots.map((slot) => {
               const isCurrent = isEnabled && activeSlot?.id === slot.id;
+              const isPassed =
+                isEnabled &&
+                !isCurrent &&
+                isSlotPassedInPartyDay(slot, scheduleState?.nowClock, activeSlot?.id);
               const queuedCount =
                 slot.mode === 'karaoke' ? (queues[slot.id] || []).length : 0;
               return (
@@ -567,6 +577,7 @@ export function SchedulePanel({
                     border: isCurrent
                       ? '1px solid var(--champagne)'
                       : '1px solid var(--border-subtle)',
+                    opacity: isPassed ? 0.65 : 1,
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
@@ -586,6 +597,19 @@ export function SchedulePanel({
                         {slot.startTime}–{slot.endTime}
                       </span>
                       <strong>{slot.title}</strong>
+                      {isPassed && (
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: 'rgba(255,255,255,0.08)',
+                            color: 'var(--text-mist)',
+                          }}
+                        >
+                          ผ่านแล้ว
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginTop: 2 }}>
                       {slot.mode === 'youtube_live'

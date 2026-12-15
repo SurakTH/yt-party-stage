@@ -362,3 +362,117 @@ test('Audit fixes: invalid queueKey rejected, schedule:save transitions immediat
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Seek controls (Host-only, zero playbackNonce bump), tv:progress broadcast, schedule auto-sort, and extend override guard', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-seek-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: false,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const tv = createClient(baseUrl, { transports: ['websocket'] });
+  const guest = createClient(baseUrl, { transports: ['websocket'] });
+
+  try {
+    await Promise.all([
+      new Promise((r) => tv.on('connect', r)),
+      new Promise((r) => guest.on('connect', r)),
+    ]);
+    tv.emit('tv:register');
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Add a song so nowPlaying is active
+    await emitWithAck(guest, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Long Party Mix',
+      singerName: 'DJ',
+      clientId: 'guest-1',
+    });
+    const initialNonce = srv.store.state.playerState.playbackNonce;
+
+    // 1. Guest without PIN CANNOT seek
+    const guestSeek = await emitWithAck(guest, 'player:command', {
+      command: 'seek-relative',
+      value: 10,
+    });
+    assert.equal(guestSeek.ok, false);
+
+    // 2. Host WITH PIN CAN seek-relative and seek-to without bumping playbackNonce
+    const seekEvents = [];
+    tv.on('player:seek', (ev) => seekEvents.push(ev));
+
+    const hostSeekRel = await emitWithAck(guest, 'player:command', {
+      pin: '1234',
+      command: 'seek-relative',
+      value: -10,
+    });
+    assert.equal(hostSeekRel.ok, true);
+
+    const hostSeekTo = await emitWithAck(guest, 'player:command', {
+      pin: '1234',
+      command: 'seek-to',
+      value: 90,
+    });
+    assert.equal(hostSeekTo.ok, true);
+
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(seekEvents.length, 2);
+    assert.deepEqual(
+      { type: seekEvents[0].type, value: seekEvents[0].value, videoId: seekEvents[0].videoId },
+      { type: 'relative', value: -10, videoId: 'dQw4w9WgXcQ' }
+    );
+    assert.deepEqual(
+      { type: seekEvents[1].type, value: seekEvents[1].value, videoId: seekEvents[1].videoId },
+      { type: 'absolute', value: 90, videoId: 'dQw4w9WgXcQ' }
+    );
+    assert.equal(srv.store.state.playerState.playbackNonce, initialNonce);
+
+    // 3. tv:progress from TV broadcasts player:progress to mobile guest (non-TV ignored)
+    const progressEvents = [];
+    guest.on('player:progress', (p) => progressEvents.push(p));
+    guest.emit('tv:progress', { videoId: 'dQw4w9WgXcQ', currentTime: 999, duration: 1000 });
+    tv.emit('tv:progress', { videoId: 'dQw4w9WgXcQ', currentTime: 92, duration: 3600 });
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(progressEvents.length, 1);
+    assert.deepEqual(progressEvents[0], {
+      videoId: 'dQw4w9WgXcQ',
+      currentTime: 92,
+      duration: 3600,
+    });
+
+    // 4. schedule:save auto-sorts overnight slots chronologically
+    const saveRes = await emitWithAck(guest, 'schedule:save', {
+      pin: '1234',
+      slots: [
+        { id: 'late', title: 'Late', startTime: '00:15', endTime: '01:00', mode: 'karaoke' },
+        { id: 'early', title: 'Early', startTime: '20:00', endTime: '22:00', mode: 'karaoke' },
+        { id: 'mid', title: 'Mid', startTime: '22:00', endTime: '00:15', mode: 'karaoke' },
+      ],
+    });
+    assert.equal(saveRes.ok, true);
+    assert.deepEqual(
+      saveRes.schedule.map((s) => s.id),
+      ['early', 'mid', 'late']
+    );
+
+    // 5. schedule:extend is blocked during manual override
+    await emitWithAck(guest, 'schedule:toggle-enabled', { pin: '1234', enabled: true });
+    await emitWithAck(guest, 'schedule:override', {
+      pin: '1234',
+      mode: 'manual_slot',
+      slotId: 'mid',
+    });
+    const extBlocked = await emitWithAck(guest, 'schedule:extend', { pin: '1234', minutes: 5 });
+    assert.equal(extBlocked.ok, false);
+  } finally {
+    tv.disconnect();
+    guest.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

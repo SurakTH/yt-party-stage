@@ -20,10 +20,12 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { ActivitySelector } from '../components/ActivitySelector.jsx';
+import { PlaybackSeekControls } from '../components/PlaybackSeekControls.jsx';
 import { SchedulePanel } from '../components/SchedulePanel.jsx';
 import { SettingsPanel } from '../components/SettingsPanel.jsx';
 import { SongSearchBox } from '../components/SongSearchBox.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
+import { isSlotPassedInPartyDay } from '../utils/partyTime.js';
 
 function formatTimer(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return '';
@@ -64,6 +66,7 @@ export function RemotePage({ defaultTab = 'search' }) {
     loadPreset,
     updateSettings,
     triggerTestCountdown,
+    playerProgress,
   } = useKaraokeSocket({ isTv: false });
 
   const [tab, setTab] = useState(defaultTab);
@@ -87,7 +90,12 @@ export function RemotePage({ defaultTab = 'search' }) {
   useEffect(() => {
     const validKeys = new Set(
       (state?.schedule || [])
-        .filter((s) => s.enabled !== false && s.mode === 'karaoke')
+        .filter(
+          (s) =>
+            s.enabled !== false &&
+            s.mode === 'karaoke' &&
+            !isSlotPassedInPartyDay(s, scheduleState?.nowClock, activeQueueKey)
+        )
         .map((s) => s.id)
     );
     if (activeQueueKey === 'freeplay') validKeys.add('freeplay');
@@ -96,7 +104,7 @@ export function RemotePage({ defaultTab = 'search' }) {
       prevActiveKeyRef.current = activeQueueKey;
       setSelectedQueueKey(activeQueueKey);
     }
-  }, [activeQueueKey, state?.schedule, selectedQueueKey]);
+  }, [activeQueueKey, state?.schedule, scheduleState?.nowClock, selectedQueueKey]);
 
   useEffect(() => {
     if (tab === 'host' && !isHostUnlocked) {
@@ -329,6 +337,7 @@ export function RemotePage({ defaultTab = 'search' }) {
           <div style={{ marginBottom: 14 }}>
             <ActivitySelector
               state={state}
+              scheduleState={scheduleState}
               selectedKey={selectedQueueKey}
               onSelectKey={setSelectedQueueKey}
             />
@@ -593,6 +602,14 @@ export function RemotePage({ defaultTab = 'search' }) {
                   ? 'ซ่อน QR Code บนจอทีวี'
                   : 'แสดง QR Code บนจอทีวี'}
               </button>
+
+              <PlaybackSeekControls
+                nowPlaying={nowPlaying}
+                progress={playerProgress}
+                onSeekRelative={(delta) => sendPlayerCmd('seek-relative', delta)}
+                onSeekTo={(sec) => sendPlayerCmd('seek-to', sec)}
+                showToast={showToast}
+              />
             </section>
 
             <SchedulePanel

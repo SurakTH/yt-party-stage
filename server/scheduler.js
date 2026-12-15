@@ -1,4 +1,44 @@
 const DAY_SECONDS = 86400;
+const PARTY_DAY_START_SEC = 6 * 3600; // 06:00 starts a new party night
+
+/**
+ * Maps a time ("HH:MM" or seconds since midnight) onto a continuous 24h party-night axis
+ * starting at 06:00 (0..86399), so 23:59 -> 00:00 -> 01:00 increases monotonically.
+ */
+export function getPartyOrderSeconds(hhmmOrSec) {
+  let sec = null;
+  if (typeof hhmmOrSec === 'string') {
+    sec = parseTimeToSeconds(hhmmOrSec);
+  } else if (typeof hhmmOrSec === 'number' && Number.isFinite(hhmmOrSec)) {
+    sec = ((Math.floor(hhmmOrSec) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
+  }
+  if (sec === null) return null;
+  return sec >= PARTY_DAY_START_SEC
+    ? sec - PARTY_DAY_START_SEC
+    : sec + (DAY_SECONDS - PARTY_DAY_START_SEC);
+}
+
+/**
+ * Returns a new array of slots sorted chronologically by overnight party time (06:00..05:59).
+ */
+export function sortSlotsByPartyTime(slots) {
+  if (!Array.isArray(slots)) return [];
+  return [...slots].sort((a, b) => {
+    const aStart = getPartyOrderSeconds(a?.startTime);
+    const bStart = getPartyOrderSeconds(b?.startTime);
+    if (aStart === null && bStart === null) return 0;
+    if (aStart === null) return 1;
+    if (bStart === null) return -1;
+    if (aStart !== bStart) return aStart - bStart;
+    const rawAEnd = getPartyOrderSeconds(a?.endTime);
+    const rawBEnd = getPartyOrderSeconds(b?.endTime);
+    const aEnd =
+      rawAEnd !== null ? (rawAEnd <= aStart ? rawAEnd + DAY_SECONDS : rawAEnd) : aStart;
+    const bEnd =
+      rawBEnd !== null ? (rawBEnd <= bStart ? rawBEnd + DAY_SECONDS : rawBEnd) : bStart;
+    return aEnd - bEnd;
+  });
+}
 
 /**
  * Parses "HH:MM" (00:00–23:59) into seconds since midnight, or null if invalid.
@@ -193,37 +233,53 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
       parsedSlots.find((s) => isTimeInRange(nowSec, s.startSec, s.endSec)) || null;
   }
 
-  // Find nearest upcoming slot (excluding currently active slot)
-  let nextSlot = null;
-  let secondsUntilNext = null;
-  for (const s of parsedSlots) {
-    if (activeSlot && s.id === activeSlot.id) continue;
-    const dist = getSecondsUntil(nowSec, s.startSec);
-    if (secondsUntilNext === null || dist < secondsUntilNext) {
-      secondsUntilNext = dist;
-      nextSlot = s;
-    }
-  }
-
   const remainingSeconds = activeSlot
     ? getRemainingSeconds(nowSec, activeSlot.startSec, activeSlot.endSec, extraSeconds)
     : null;
+
+  // Find next slot & exact transition target (handles +5 min extensions crossing into next slot)
+  let nextSlot = null;
+  let secondsUntilNext = null;
+  let nextTransitionTitle = null;
+
+  if (activeSlot) {
+    const effectiveEndSec = (activeSlot.endSec + extraSeconds) % DAY_SECONDS;
+    const slotAtEffectiveEnd =
+      parsedSlots.find(
+        (s) => s.id !== activeSlot.id && isTimeInRange(effectiveEndSec, s.startSec, s.endSec)
+      ) || null;
+
+    if (slotAtEffectiveEnd) {
+      nextSlot = slotAtEffectiveEnd;
+      secondsUntilNext = remainingSeconds;
+      nextTransitionTitle = slotAtEffectiveEnd.title;
+    } else {
+      for (const s of parsedSlots) {
+        if (s.id === activeSlot.id) continue;
+        const dist = getSecondsUntil(nowSec, s.startSec);
+        if (secondsUntilNext === null || dist < secondsUntilNext) {
+          secondsUntilNext = dist;
+          nextSlot = s;
+        }
+      }
+      nextTransitionTitle = 'โหมดเล่นเพลงอิสระ';
+    }
+  } else {
+    for (const s of parsedSlots) {
+      const dist = getSecondsUntil(nowSec, s.startSec);
+      if (secondsUntilNext === null || dist < secondsUntilNext) {
+        secondsUntilNext = dist;
+        nextSlot = s;
+      }
+    }
+    nextTransitionTitle = nextSlot ? nextSlot.title : null;
+  }
 
   let warningLevel = null;
   if (activeSlot && remainingSeconds !== null) {
     warningLevel = computeWarningLevel(remainingSeconds);
   } else if (!activeSlot && nextSlot && secondsUntilNext !== null) {
     warningLevel = computeWarningLevel(secondsUntilNext);
-  }
-
-  let nextTransitionTitle = null;
-  if (activeSlot) {
-    const effectiveEndSec = (activeSlot.endSec + extraSeconds) % DAY_SECONDS;
-    const adjacentNextSlot =
-      parsedSlots.find((s) => s.id !== activeSlot.id && s.startSec === effectiveEndSec) || null;
-    nextTransitionTitle = adjacentNextSlot ? adjacentNextSlot.title : 'โหมดเล่นเพลงอิสระ';
-  } else if (nextSlot) {
-    nextTransitionTitle = nextSlot.title;
   }
 
   return {

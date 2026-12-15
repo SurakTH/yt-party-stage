@@ -34,6 +34,8 @@ export function YouTubeStage({
   ducked = false,
   playbackNonce = 0,
   isLive = false,
+  seekCommand = null,
+  onProgress,
   onEnded,
   onError,
 }) {
@@ -43,6 +45,8 @@ export function YouTubeStage({
   const currentVideoRef = useRef('');
   const currentNonceRef = useRef(playbackNonce);
   const watchdogRef = useRef(null);
+  const lastSeekNonceRef = useRef(0);
+  const lastSentProgressRef = useRef({ videoId: '', sec: -1, dur: -1 });
   const latestPropsRef = useRef({
     videoId,
     isPlaying,
@@ -50,6 +54,7 @@ export function YouTubeStage({
     ducked,
     playbackNonce,
     isLive,
+    onProgress,
     onEnded,
     onError,
   });
@@ -61,6 +66,7 @@ export function YouTubeStage({
     ducked,
     playbackNonce,
     isLive,
+    onProgress,
     onEnded,
     onError,
   };
@@ -244,6 +250,81 @@ export function YouTubeStage({
       // ignore
     }
   }, [volume, ducked]);
+
+  // Report currentTime/duration once per second when playing (only when second changes)
+  useEffect(() => {
+    if (isLive) return;
+    const timer = setInterval(() => {
+      const player = playerRef.current;
+      if (!player || !readyRef.current || !currentVideoRef.current) return;
+      try {
+        const cur = Math.max(0, Math.floor(Number(player.getCurrentTime?.() || 0)));
+        const dur = Math.max(0, Math.floor(Number(player.getDuration?.() || 0)));
+        const prev = lastSentProgressRef.current;
+        if (
+          prev.videoId !== currentVideoRef.current ||
+          prev.sec !== cur ||
+          prev.dur !== dur
+        ) {
+          lastSentProgressRef.current = {
+            videoId: currentVideoRef.current,
+            sec: cur,
+            dur,
+          };
+          latestPropsRef.current.onProgress?.({
+            videoId: currentVideoRef.current,
+            currentTime: cur,
+            duration: dur,
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isLive]);
+
+  // Handle Host seek commands (-10s/+10s or jump-to-minute) without reloading video
+  useEffect(() => {
+    if (!seekCommand || seekCommand.nonce === lastSeekNonceRef.current) return;
+    const player = playerRef.current;
+    if (!player || !readyRef.current || latestPropsRef.current.isLive) return;
+    if (
+      seekCommand.videoId &&
+      currentVideoRef.current &&
+      seekCommand.videoId !== currentVideoRef.current
+    ) {
+      return;
+    }
+    lastSeekNonceRef.current = seekCommand.nonce;
+    try {
+      const cur = Number(player.getCurrentTime?.() || 0);
+      const dur = Number(player.getDuration?.() || 0);
+      const rawTarget =
+        seekCommand.type === 'relative'
+          ? cur + Number(seekCommand.value || 0)
+          : Number(seekCommand.value || 0);
+      const target = Math.max(
+        0,
+        dur > 1 ? Math.min(dur - 1, rawTarget) : Math.max(0, rawTarget)
+      );
+      player.seekTo(target, true);
+      const secInt = Math.floor(target);
+      const durInt = Math.max(0, Math.floor(dur));
+      lastSentProgressRef.current = {
+        videoId: currentVideoRef.current,
+        sec: secInt,
+        dur: durInt,
+      };
+      latestPropsRef.current.onProgress?.({
+        videoId: currentVideoRef.current,
+        currentTime: secInt,
+        duration: durInt,
+      });
+    } catch {
+      // ignore
+    }
+  }, [seekCommand]);
 
   const handleUnmuteClick = () => {
     const player = playerRef.current;

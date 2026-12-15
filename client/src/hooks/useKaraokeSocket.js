@@ -19,6 +19,12 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const [toast, setToast] = useState(null);
   const [testCountdownEvent, setTestCountdownEvent] = useState(null);
   const [transitionEvent, setTransitionEvent] = useState(null);
+  const [playerProgress, setPlayerProgress] = useState({
+    videoId: '',
+    currentTime: 0,
+    duration: 0,
+  });
+  const [seekCommand, setSeekCommand] = useState(null);
 
   const clientId = useMemo(() => getOrCreateClientId(), []);
   const [singerName, setSingerNameState] = useState(
@@ -86,6 +92,22 @@ export function useKaraokeSocket({ isTv = false } = {}) {
 
     socket.on('event:test-countdown', (ev) => {
       setTestCountdownEvent({ ...ev, at: Date.now() });
+    });
+
+    socket.on('player:progress', (progress) => {
+      if (progress && typeof progress === 'object') {
+        setPlayerProgress({
+          videoId: progress.videoId || '',
+          currentTime: Number(progress.currentTime) || 0,
+          duration: Number(progress.duration) || 0,
+        });
+      }
+    });
+
+    socket.on('player:seek', (cmd) => {
+      if (cmd && typeof cmd === 'object') {
+        setSeekCommand(cmd);
+      }
     });
 
     return () => {
@@ -272,6 +294,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     socketRef.current?.emit('tv:toggle-qr');
   }, []);
 
+  const emitTvProgress = useCallback((videoId, currentTime, duration) => {
+    socketRef.current?.emit('tv:progress', { videoId, currentTime, duration });
+  }, []);
+
   const clearTestCountdownEvent = useCallback(() => {
     setTestCountdownEvent(null);
   }, []);
@@ -316,5 +342,8 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     emitTvSongEnded,
     emitTvSongError,
     emitTvToggleQr,
+    emitTvProgress,
+    playerProgress,
+    seekCommand,
   };
 }

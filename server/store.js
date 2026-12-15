@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { nanoid } from 'nanoid';
+import { sortSlotsByPartyTime } from './scheduler.js';
 
 export function getNewYearPreset() {
   return [
@@ -220,12 +221,14 @@ export class StateStore {
           tvConnected: false,
           lastError: null,
         },
-        schedule: (Array.isArray(parsed.schedule) ? parsed.schedule : defaults.schedule).map(
-          (s) => ({
-            ...s,
-            siriMessage: typeof s?.siriMessage === 'string' ? s.siriMessage : '',
-            showSongPopup: s?.showSongPopup !== false,
-          })
+        schedule: sortSlotsByPartyTime(
+          (Array.isArray(parsed.schedule) ? parsed.schedule : defaults.schedule).map(
+            (s) => ({
+              ...s,
+              siriMessage: typeof s?.siriMessage === 'string' ? s.siriMessage : '',
+              showSongPopup: s?.showSongPopup !== false,
+            })
+          )
         ),
         scheduleRuntime: {
           ...defaults.scheduleRuntime,

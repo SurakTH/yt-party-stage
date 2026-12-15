@@ -4,7 +4,12 @@ import {
   computeScheduleState,
   isTimeInRange,
   parseTimeToSeconds,
+  sortSlotsByPartyTime,
 } from '../server/scheduler.js';
+import {
+  getTargetCountdownSeconds,
+  isSlotPassedInPartyDay,
+} from '../client/src/utils/partyTime.js';
 
 function makeTime(hh, mm, ss = 0) {
   return new Date(2026, 11, 31, hh, mm, ss);
@@ -152,4 +157,72 @@ test('isTimeInRange rejects zero-length slots and nextTransitionTitle distinguis
   assert.equal(intoGap.activeSlot.id, 'screen-1');
   assert.equal(intoGap.nextSlot.id, 'karaoke-1');
   assert.equal(intoGap.nextTransitionTitle, 'โหมดเล่นเพลงอิสระ');
+});
+
+test('sortSlotsByPartyTime orders overnight schedules (06:00..05:59) and +5 min extension stays accurate', () => {
+  const unsorted = [
+    { id: 's-late', startTime: '00:15', endTime: '02:00' },
+    { id: 's-early', startTime: '20:00', endTime: '22:00' },
+    { id: 's-live', startTime: '23:50', endTime: '00:15' },
+    { id: 's-main', startTime: '22:00', endTime: '23:50' },
+  ];
+  const sorted = sortSlotsByPartyTime(unsorted);
+  assert.deepEqual(
+    sorted.map((s) => s.id),
+    ['s-early', 's-main', 's-live', 's-late']
+  );
+
+  // +5 min extension on karaoke-1 (20:00-23:50) crossing into live-1 (23:50-00:15)
+  const extAt2352 = computeScheduleState(makeTime(23, 52, 0), sampleSlots, {
+    enabled: true,
+    extendedSlotId: 'karaoke-1',
+    extendMinutes: 5,
+  });
+  assert.equal(extAt2352.activeSlot.id, 'karaoke-1');
+  assert.equal(extAt2352.nextSlot.id, 'live-1');
+  assert.equal(extAt2352.nextTransitionTitle, 'ไลฟ์สดเคาน์ดาวน์ดูพลุ');
+  assert.equal(extAt2352.warningLevel, '5min');
+
+  const extAt235430 = computeScheduleState(makeTime(23, 54, 30), sampleSlots, {
+    enabled: true,
+    extendedSlotId: 'karaoke-1',
+    extendMinutes: 5,
+  });
+  assert.equal(extAt235430.warningLevel, '1min');
+  assert.equal(extAt235430.nextTransitionTitle, 'ไลฟ์สดเคาน์ดาวน์ดูพลุ');
+
+  // At 23:55:00 extension expires -> switches cleanly to live-1
+  const at2355 = computeScheduleState(makeTime(23, 55, 0), sampleSlots, {
+    enabled: true,
+    extendedSlotId: 'karaoke-1',
+    extendMinutes: 5,
+  });
+  assert.equal(at2355.activeSlot.id, 'live-1');
+});
+
+test('midnight 23:59 -> 00:00 -> 00:01 transitions, isSlotPassedInPartyDay, and target countdown work without wrap bug', () => {
+  const midnightSlots = [
+    { id: 'm1', title: 'Warmup', startTime: '20:00', endTime: '22:00', mode: 'karaoke', enabled: true },
+    { id: 'm2', title: 'Before Midnight', startTime: '22:00', endTime: '00:00', mode: 'karaoke', enabled: true },
+    { id: 'm3', title: 'Midnight Show', startTime: '00:00', endTime: '00:15', mode: 'custom_screen', countdownTargetTime: '00:00', enabled: true },
+  ];
+
+  // Exact second-by-second across 23:59:58 -> 00:00:01
+  assert.equal(computeScheduleState(makeTime(23, 59, 58), midnightSlots, { enabled: true }).activeSlot.id, 'm2');
+  assert.equal(computeScheduleState(makeTime(23, 59, 59), midnightSlots, { enabled: true }).activeSlot.id, 'm2');
+  assert.equal(computeScheduleState(makeTime(0, 0, 0), midnightSlots, { enabled: true }).activeSlot.id, 'm3');
+  assert.equal(computeScheduleState(makeTime(0, 0, 1), midnightSlots, { enabled: true }).activeSlot.id, 'm3');
+
+  // Passed-slot hiding in ActivitySelector
+  assert.equal(isSlotPassedInPartyDay(midnightSlots[0], '22:01:00', 'm2'), true);
+  assert.equal(isSlotPassedInPartyDay(midnightSlots[0], '00:00:01', 'm3'), true);
+  // While extending 20:00-22:00 at 22:02, 22:00-00:00 has NOT passed
+  assert.equal(isSlotPassedInPartyDay(midnightSlots[1], '22:02:00', 'm1'), false);
+
+  // Target countdown to 00:00 inside 23:55-00:05 slot stays 0 at 00:00:01 (NOT 86399!)
+  const countdownSlot = { startTime: '23:55', endTime: '00:05' };
+  assert.equal(getTargetCountdownSeconds('23:59:58', '00:00', countdownSlot), 2);
+  assert.equal(getTargetCountdownSeconds('23:59:59', '00:00', countdownSlot), 1);
+  assert.equal(getTargetCountdownSeconds('00:00:00', '00:00', countdownSlot), 0);
+  assert.equal(getTargetCountdownSeconds('00:00:01', '00:00', countdownSlot), 0);
 });
