@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
+
+function getOrCreateClientId() {
+  const key = 'karaoke_client_id';
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = `guest_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
+export function useKaraokeSocket({ isTv = false } = {}) {
+  const socketRef = useRef(null);
+  const [connected, setConnected] = useState(false);
+  const [state, setState] = useState(null);
+  const [scheduleTick, setScheduleTick] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [tvErrorNotice, setTvErrorNotice] = useState(null);
+
+  const clientId = useMemo(() => getOrCreateClientId(), []);
+  const [singerName, setSingerNameState] = useState(
+    () => localStorage.getItem('karaoke_singer_name') || ''
+  );
+  const [hostPin, setHostPinState] = useState(
+    () => sessionStorage.getItem('karaoke_host_pin') || ''
+  );
+  const [pinVerified, setPinVerified] = useState(false);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  }, []);
+
+  const setSingerName = useCallback((name) => {
+    setSingerNameState(name);
+    localStorage.setItem('karaoke_singer_name', name);
+  }, []);
+
+  useEffect(() => {
+    const socket = io({
+      transports: ['websocket', 'polling'],
+    });
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setConnected(true);
+      if (isTv) {
+        socket.emit('tv:register');
+      }
+    });
+
+    socket.on('disconnect', () => {
+      setConnected(false);
+    });
+
+    socket.on('state:update', (nextState) => {
+      setState(nextState);
+      if (nextState?.scheduleState) {
+        setScheduleTick(nextState.scheduleState);
+      }
+    });
+
+    socket.on('schedule:tick', (tick) => {
+      setScheduleTick(tick);
+    });
+
+    socket.on('tv:error-notice', (notice) => {
+      setTvErrorNotice(notice);
+      setTimeout(() => {
+        setTvErrorNotice((curr) => (curr?.at === notice?.at ? null : curr));
+      }, 5000);
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [isTv]);
+
+  // Verify stored PIN against server on load if PIN is enabled
+  useEffect(() => {
+    if (!state?.settings) return;
+    if (!state.settings.pinEnabled) {
+      setPinVerified(true);
+      return;
+    }
+    if (!hostPin) {
+      setPinVerified(false);
+      return;
+    }
+    fetch('/api/auth/verify-pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: hostPin }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.ok) {
+          setPinVerified(true);
+        } else {
+          setPinVerified(false);
+        }
+      })
+      .catch(() => {});
+  }, [state?.settings?.pinEnabled, hostPin]);
+
+  const emitAck = useCallback(
+    (event, payload = {}) =>
+      new Promise((resolve) => {
+        if (!socketRef.current) {
+          resolve({ ok: false, error: 'ยังไม่ได้เชื่อมต่อเซิร์ฟเวอร์' });
+          return;
+        }
+        socketRef.current.emit(event, payload, (res) => {
+          if (res && !res.ok && res.error) {
+            showToast(res.error);
+          }
+          resolve(res || { ok: true });
+        });
+      }),
+    [showToast]
+  );
+
+  const verifyPin = useCallback(async (pin) => {
+    const resp = await fetch('/api/auth/verify-pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin }),
+    });
+    const data = await resp.json();
+    if (resp.ok && data.ok) {
+      sessionStorage.setItem('karaoke_host_pin', pin);
+      setHostPinState(pin);
+      setPinVerified(true);
+      return { ok: true };
+    }
+    return { ok: false, error: data?.error || 'รหัส PIN ไม่ถูกต้อง' };
+  }, []);
+
+  const logoutHost = useCallback(() => {
+    sessionStorage.removeItem('karaoke_host_pin');
+    setHostPinState('');
+    setPinVerified(false);
+  }, []);
+
+  const isHostUnlocked = Boolean(!state?.settings?.pinEnabled || pinVerified);
+
+  const addSong = useCallback(
+    (video) =>
+      emitAck('queue:add', {
+        ...video,
+        singerName: singerName.trim() || 'เพื่อนในวง',
+        clientId,
+      }),
+    [emitAck, singerName, clientId]
+  );
+
+  const removeSong = useCallback(
+    (songId) =>
+      emitAck('queue:remove', {
+        songId,
+        clientId,
+        pin: hostPin,
+      }),
+    [emitAck, clientId, hostPin]
+  );
+
+  const reorderQueue = useCallback(
+    (fromIndex, toIndex) =>
+      emitAck('queue:reorder', { fromIndex, toIndex, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const playNext = useCallback(
+    (songId) => emitAck('queue:play-next', { songId, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const clearQueue = useCallback(
+    () => emitAck('queue:clear', { pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const sendPlayerCmd = useCallback(
+    (command, value) =>
+      emitAck('player:command', { command, value, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const saveSchedule = useCallback(
+    (slots) => emitAck('schedule:save', { slots, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const toggleScheduleEnabled = useCallback(
+    (enabled) => emitAck('schedule:toggle-enabled', { enabled, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const extendSchedule = useCallback(
+    (minutes = 5) => emitAck('schedule:extend', { minutes, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const overrideSchedule = useCallback(
+    (mode, slotId) => emitAck('schedule:override', { mode, slotId, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const clearOverride = useCallback(
+    () => emitAck('schedule:clear-override', { pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const loadPreset = useCallback(
+    (preset) => emitAck('schedule:load-preset', { preset, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const updateSettings = useCallback(
+    (patch) => emitAck('settings:update', { ...patch, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const emitTvSongEnded = useCallback(() => {
+    socketRef.current?.emit('tv:song-ended');
+  }, []);
+
+  const emitTvSongError = useCallback((videoId, code) => {
+    socketRef.current?.emit('tv:song-error', { videoId, code });
+  }, []);
+
+  const emitTvToggleQr = useCallback(() => {
+    socketRef.current?.emit('tv:toggle-qr');
+  }, []);
+
+  return {
+    connected,
+    state,
+    scheduleState: scheduleTick || state?.scheduleState || null,
+    toast,
+    showToast,
+    tvErrorNotice,
+    clientId,
+    singerName,
+    setSingerName,
+    hostPin,
+    isHostUnlocked,
+    verifyPin,
+    logoutHost,
+    addSong,
+    removeSong,
+    reorderQueue,
+    playNext,
+    clearQueue,
+    sendPlayerCmd,
+    saveSchedule,
+    toggleScheduleEnabled,
+    extendSchedule,
+    overrideSchedule,
+    clearOverride,
+    loadPreset,
+    updateSettings,
+    emitTvSongEnded,
+    emitTvSongError,
+    emitTvToggleQr,
+  };
+}

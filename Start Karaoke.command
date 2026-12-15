@@ -1,0 +1,56 @@
+#!/bin/bash
+set -e
+cd "$(dirname "$0")"
+
+echo "===================================================="
+echo "  Party Karaoke & Auto-Schedule TV"
+echo "===================================================="
+
+if ! command -v node >/dev/null 2>&1; then
+  echo ""
+  echo "[!] ไม่พบ Node.js ในเครื่อง Mac ของคุณ"
+  echo "    กรุณาดาวน์โหลดและติดตั้งรุ่น LTS ได้ที่: https://nodejs.org"
+  echo ""
+  read -p "กด Enter เพื่อปิดหน้าต่างนี้..."
+  exit 1
+fi
+
+if [ ! -d "node_modules" ]; then
+  echo "[1/3] กำลังติดตั้งแพ็กเกจหลัก (ครั้งแรกครั้งเดียว)..."
+  npm install
+fi
+
+if [ ! -d "client/node_modules" ]; then
+  echo "[2/3] กำลังติดตั้งแพ็กเกจหน้าเว็บ (ครั้งแรกครั้งเดียว)..."
+  npm --prefix client install
+fi
+
+if [ ! -d "client/dist" ]; then
+  echo "[3/3] กำลังสร้างหน้าเว็บพร้อมใช้งาน..."
+  npm run build
+fi
+
+echo ""
+echo "กำลังเปิดเซิร์ฟเวอร์คาราโอเกะ..."
+node server/index.js &
+SERVER_PID=$!
+
+cleanup() {
+  kill "$SERVER_PID" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+for i in $(seq 1 30); do
+  if curl -s http://127.0.0.1:3456/api/state >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.5
+done
+
+open "http://localhost:3456/host"
+open "http://localhost:3456/tv"
+
+echo ""
+echo "เปิดหน้าจอทีวี (/tv) และหน้าควบคุม (/host) ในเบราว์เซอร์แล้ว!"
+echo "หมายเหตุ: เปิดหน้าต่างนี้ทิ้งไว้ระหว่างใช้งาน (กด Ctrl+C หรือปิดหน้าต่างเพื่อหยุด)"
+wait "$SERVER_PID"

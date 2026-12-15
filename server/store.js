@@ -1,0 +1,215 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { nanoid } from 'nanoid';
+
+export function getNewYearPreset() {
+  return [
+    {
+      id: 'slot-ny-1',
+      title: 'คาราโอเกะ & MV ปาร์ตี้',
+      startTime: '20:00',
+      endTime: '23:50',
+      mode: 'karaoke',
+      transitionMode: 'hard_cut',
+      youtubeUrl: '',
+      youtubeVideoId: '',
+      screenTitle: '',
+      screenSubtitle: '',
+      screenBgImage: '',
+      countdownMode: 'clock',
+      countdownTargetTime: '00:00',
+      enabled: true,
+    },
+    {
+      id: 'slot-ny-2',
+      title: 'ไลฟ์สดเคาน์ดาวน์ดูพลุ 2027',
+      startTime: '23:50',
+      endTime: '00:15',
+      mode: 'youtube_live',
+      transitionMode: 'hard_cut',
+      youtubeUrl: '',
+      youtubeVideoId: '',
+      screenTitle: '',
+      screenSubtitle: '',
+      screenBgImage: '',
+      countdownMode: 'target',
+      countdownTargetTime: '00:00',
+      enabled: true,
+    },
+    {
+      id: 'slot-ny-3',
+      title: 'Happy New Year 2027',
+      startTime: '00:15',
+      endTime: '00:30',
+      mode: 'custom_screen',
+      transitionMode: 'hard_cut',
+      youtubeUrl: '',
+      youtubeVideoId: '',
+      screenTitle: 'สวัสดีปีใหม่ 2027',
+      screenSubtitle: 'ขอให้ทุกคนมีความสุขตลอดปี เตรียมลุยต่อรอบดึก!',
+      screenBgImage: '',
+      countdownMode: 'clock',
+      countdownTargetTime: '00:30',
+      enabled: true,
+    },
+    {
+      id: 'slot-ny-4',
+      title: 'Afterparty คาราโอเกะรอบดึก',
+      startTime: '00:30',
+      endTime: '02:30',
+      mode: 'karaoke',
+      transitionMode: 'finish_song',
+      youtubeUrl: '',
+      youtubeVideoId: '',
+      screenTitle: '',
+      screenSubtitle: '',
+      screenBgImage: '',
+      countdownMode: 'clock',
+      countdownTargetTime: '02:30',
+      enabled: true,
+    },
+  ];
+}
+
+export function getCasualPartyPreset() {
+  return [
+    {
+      id: `slot-${nanoid(6)}`,
+      title: 'เปิดวงปาร์ตี้ MV & คาราโอเกะ',
+      startTime: '19:00',
+      endTime: '22:00',
+      mode: 'karaoke',
+      transitionMode: 'finish_song',
+      youtubeUrl: '',
+      youtubeVideoId: '',
+      screenTitle: '',
+      screenSubtitle: '',
+      screenBgImage: '',
+      countdownMode: 'clock',
+      countdownTargetTime: '22:00',
+      enabled: true,
+    },
+    {
+      id: `slot-${nanoid(6)}`,
+      title: 'พักเบรคเติมน้ำเติมของกิน',
+      startTime: '22:00',
+      endTime: '22:15',
+      mode: 'custom_screen',
+      transitionMode: 'hard_cut',
+      youtubeUrl: '',
+      youtubeVideoId: '',
+      screenTitle: 'พักเบรค 15 นาที',
+      screenSubtitle: 'เติมน้ำ เข้าห้องน้ำ แล้วกลับมาลุยต่อ!',
+      screenBgImage: '',
+      countdownMode: 'slot_end',
+      countdownTargetTime: '22:15',
+      enabled: true,
+    },
+    {
+      id: `slot-${nanoid(6)}`,
+      title: 'คาราโอเกะรอบดึก',
+      startTime: '22:15',
+      endTime: '01:00',
+      mode: 'karaoke',
+      transitionMode: 'finish_song',
+      youtubeUrl: '',
+      youtubeVideoId: '',
+      screenTitle: '',
+      screenSubtitle: '',
+      screenBgImage: '',
+      countdownMode: 'clock',
+      countdownTargetTime: '01:00',
+      enabled: true,
+    },
+  ];
+}
+
+export function createDefaultState() {
+  return {
+    queue: [],
+    nowPlaying: null,
+    playerState: {
+      isPlaying: false,
+      volume: 85,
+      showQrOnTv: false,
+      tvConnected: false,
+      lastError: null,
+      playbackNonce: 0,
+    },
+    schedule: getNewYearPreset(),
+    scheduleRuntime: {
+      enabled: true,
+      overrideMode: null,
+      manualSlotId: null,
+      holdSlotId: null,
+      extendedSlotId: null,
+      extendMinutes: 0,
+      waitingForSongEnd: false,
+      pendingSlotId: null,
+    },
+    settings: {
+      roomTitle: 'Party Karaoke & MV',
+      hostPin: '1234',
+      pinEnabled: true,
+      networkMode: 'lan',
+      customHost: '',
+    },
+  };
+}
+
+export class StateStore {
+  constructor(dataFilePath) {
+    this.dataFilePath = dataFilePath;
+    this.dataDir = path.dirname(dataFilePath);
+    this.uploadsDir = path.join(this.dataDir, 'uploads');
+    fs.mkdirSync(this.dataDir, { recursive: true });
+    fs.mkdirSync(this.uploadsDir, { recursive: true });
+    this.state = this.load();
+  }
+
+  load() {
+    const defaults = createDefaultState();
+    try {
+      if (!fs.existsSync(this.dataFilePath)) {
+        this.writeAtomic(defaults);
+        return defaults;
+      }
+      const raw = fs.readFileSync(this.dataFilePath, 'utf8');
+      const parsed = JSON.parse(raw);
+      return {
+        queue: Array.isArray(parsed.queue) ? parsed.queue : defaults.queue,
+        nowPlaying: parsed.nowPlaying || null,
+        playerState: {
+          ...defaults.playerState,
+          ...(parsed.playerState || {}),
+          tvConnected: false,
+          lastError: null,
+        },
+        schedule: Array.isArray(parsed.schedule) ? parsed.schedule : defaults.schedule,
+        scheduleRuntime: {
+          ...defaults.scheduleRuntime,
+          ...(parsed.scheduleRuntime || {}),
+          waitingForSongEnd: false,
+          pendingSlotId: null,
+        },
+        settings: {
+          ...defaults.settings,
+          ...(parsed.settings || {}),
+        },
+      };
+    } catch {
+      this.writeAtomic(defaults);
+      return defaults;
+    }
+  }
+
+  writeAtomic(data) {
+    const tmpPath = `${this.dataFilePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmpPath, this.dataFilePath);
+  }
+
+  save() {
+    this.writeAtomic(this.state);
+  }
+}
