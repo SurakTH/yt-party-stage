@@ -74,30 +74,75 @@ test('Remote phone enforcement: PIN security, Referrer-Policy, per-activity pre-
     assert.equal(srv.store.state.queues['slot-ny-4'].length, 1);
     assert.equal(srv.store.state.queues.freeplay.length, 0);
 
-    // 4. Guest 1 adds second song to current freeplay queue
+    // 4. Guest 1 adds two songs to current freeplay queue (one without singerName -> 'ไม่ระบุตัวตน')
     const add2 = await emitWithAck(guest1, 'queue:add', {
       videoId: '9bZkp7q19f0',
       title: 'Song Two MV',
-      singerName: 'Alice',
       clientId: 'client-a',
     });
     assert.equal(add2.ok, true);
-    assert.equal(srv.store.state.queues.freeplay.length, 1);
+    assert.equal(add2.song.singerName, 'ไม่ระบุตัวตน');
 
-    // 5. Guest 2 CANNOT delete Guest 1's queued song
+    const add3 = await emitWithAck(guest1, 'queue:add', {
+      videoId: '3JZ_D3ELwOQ',
+      title: 'Song Three MV',
+      singerName: 'Bob',
+      clientId: 'client-a',
+    });
+    assert.equal(add3.ok, true);
+    assert.equal(srv.store.state.queues.freeplay.length, 2);
+
+    // 5. Guest 2 (NO PIN) CAN reorder, play-next, and move-bottom, but CANNOT delete Guest 1's song or use Host commands
+    const guestPlayNext = await emitWithAck(guest2, 'queue:play-next', {
+      songId: add3.song.id,
+      queueKey: 'freeplay',
+    });
+    assert.equal(guestPlayNext.ok, true);
+    assert.equal(srv.store.state.queues.freeplay[0].id, add3.song.id);
+
+    const guestMoveBottom = await emitWithAck(guest2, 'queue:move-bottom', {
+      songId: add3.song.id,
+      queueKey: 'freeplay',
+    });
+    assert.equal(guestMoveBottom.ok, true);
+    assert.equal(srv.store.state.queues.freeplay[1].id, add3.song.id);
+
+    const guestReorder = await emitWithAck(guest2, 'queue:reorder', {
+      fromIndex: 1,
+      toIndex: 0,
+      queueKey: 'freeplay',
+    });
+    assert.equal(guestReorder.ok, true);
+    assert.equal(srv.store.state.queues.freeplay[0].id, add3.song.id);
+
+    const badHostCmd = await emitWithAck(guest2, 'player:command', { command: 'skip' });
+    assert.equal(badHostCmd.ok, false);
+
     const badDel = await emitWithAck(guest2, 'queue:remove', {
       songId: add2.song.id,
       clientId: 'client-b',
     });
     assert.equal(badDel.ok, false);
 
-    // 6. Host with valid PIN CAN update voice settings & switch to slot-ny-4 (auto-promotes pre-queued song!)
+    // 6. Host with valid PIN CAN update voice, lobbyBg (rejects unsafe paths), and switch to slot-ny-4
     const voiceRes = await emitWithAck(guest2, 'settings:update', {
       pin: '1234',
       voice: { announceNextSong: true },
+      freeplayShowSongPopup: false,
+      lobbyFireworks: false,
+      lobbyBg: '/assets/ny-countdown-backdrop.jpg',
     });
     assert.equal(voiceRes.ok, true);
     assert.equal(srv.store.state.settings.voice.announceNextSong, true);
+    assert.equal(srv.store.state.settings.freeplayShowSongPopup, false);
+    assert.equal(srv.store.state.settings.lobbyFireworks, false);
+    assert.equal(srv.store.state.settings.lobbyBg, '/assets/ny-countdown-backdrop.jpg');
+
+    await emitWithAck(guest2, 'settings:update', {
+      pin: '1234',
+      lobbyBg: '../../etc/passwd',
+    });
+    assert.equal(srv.store.state.settings.lobbyBg, '/assets/ny-countdown-backdrop.jpg');
 
     const presetRes = await emitWithAck(guest2, 'schedule:load-preset', {
       pin: '1234',

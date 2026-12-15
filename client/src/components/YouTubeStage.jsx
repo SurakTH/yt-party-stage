@@ -219,12 +219,12 @@ export function YouTubeStage({
     }
   }, [isPlaying]);
 
-  // Sync volume (auto-ducks to 20% while Siri speaks)
+  // Sync volume (auto-ducks to 25% while Siri or song pop-up is active)
   useEffect(() => {
     const player = playerRef.current;
     if (!player || !readyRef.current) return;
     try {
-      const effectiveVol = ducked ? Math.min(volume, 20) : volume;
+      const effectiveVol = ducked ? Math.min(volume, 25) : volume;
       player.setVolume(effectiveVol);
     } catch {
       // ignore

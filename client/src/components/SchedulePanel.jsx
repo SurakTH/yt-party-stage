@@ -26,6 +26,7 @@ function createEmptySlot() {
     screenBgImage: '',
     countdownMode: 'clock',
     countdownTargetTime: '00:00',
+    showSongPopup: true,
     enabled: true,
   };
 }
@@ -320,6 +321,44 @@ export function SchedulePanel({
             </div>
           </div>
 
+          {editingSlot.mode === 'karaoke' && (
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+                padding: '10px 12px',
+                borderRadius: 12,
+                background: 'rgba(6, 9, 22, 0.55)',
+                border: '1px solid var(--border-subtle)',
+                marginBottom: 14,
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 500, fontSize: 'var(--text-sm)' }}>
+                  แสดงป๊อปอัปน่ารัก + หรี่เสียงตอนขึ้นเพลงใหม่
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)' }}>
+                  โชว์ปกเพลงและชื่อคนขอ 5 วินาที พร้อมหรี่เสียงเพลงอัตโนมัติ
+                </div>
+              </div>
+              <button
+                type="button"
+                className={editingSlot.showSongPopup !== false ? 'btn-primary' : 'btn-secondary'}
+                style={{ minHeight: 36, padding: '6px 14px', fontSize: 'var(--text-sm)', flexShrink: 0 }}
+                onClick={() =>
+                  setEditingSlot({
+                    ...editingSlot,
+                    showSongPopup: editingSlot.showSongPopup === false,
+                  })
+                }
+              >
+                {editingSlot.showSongPopup !== false ? 'เปิดอยู่' : 'ปิดอยู่'}
+              </button>
+            </div>
+          )}
+
           {editingSlot.mode === 'youtube_live' && (
             <div style={{ marginBottom: 14 }}>
               <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
@@ -527,7 +566,9 @@ export function SchedulePanel({
                           : 'ไลฟ์สด YouTube (ยังไม่ได้ใส่ลิงก์)'
                         : slot.mode === 'custom_screen'
                           ? 'หน้าจอข้อความ / นับถอยหลัง'
-                          : `คิวเพลงแยก (${queuedCount} เพลงจองไว้แล้ว)`}
+                          : `คิวเพลงแยก (${queuedCount} เพลง) • ${
+                              slot.showSongPopup !== false ? 'มีป๊อปอัปเพลง' : 'ปิดป๊อปอัป'
+                            }`}
                     </div>
                   </div>
 

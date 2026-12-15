@@ -69,6 +69,7 @@ export function TvPage() {
     removeSong,
     reorderQueue,
     playNext,
+    moveToBottom,
     clearQueue,
     sendPlayerCmd,
     saveSchedule,
@@ -91,6 +92,8 @@ export function TvPage() {
   const [liveBadgeVisible, setLiveBadgeVisible] = useState(true);
   const [embedError, setEmbedError] = useState(null);
   const [siriDucking, setSiriDucking] = useState(false);
+  const [songPopup, setSongPopup] = useState(null);
+  const [popupDucking, setPopupDucking] = useState(false);
 
   // Test Countdown (10..1 -> 0 celebration)
   const [testCountdown, setTestCountdown] = useState(null); // { title, seconds }
@@ -99,6 +102,7 @@ export function TvPage() {
   const lastSpokenWarningRef = useRef('');
   const lastSpokenDigitRef = useRef(null);
   const lastAnnouncedSongIdRef = useRef(null);
+  const lastPopupSongIdRef = useRef(null);
 
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
   const activeSlot = scheduleState?.activeSlot || null;
@@ -136,6 +140,53 @@ export function TvPage() {
   useEffect(() => {
     setEmbedError(null);
   }, [nowPlaying?.videoId, nowPlaying?.id, effectiveMode]);
+
+  // Cute Next-Song Pop-up + 25% Auto-Ducking for 5 seconds
+  useEffect(() => {
+    if (!nowPlaying?.id || effectiveMode !== 'karaoke') {
+      setSongPopup(null);
+      setPopupDucking(false);
+      return;
+    }
+    if (lastPopupSongIdRef.current === nowPlaying.id) return;
+    lastPopupSongIdRef.current = nowPlaying.id;
+
+    const popupAllowed =
+      scheduleState?.enabled && activeSlot?.mode === 'karaoke'
+        ? activeSlot.showSongPopup !== false
+        : state?.settings?.freeplayShowSongPopup !== false;
+
+    if (!popupAllowed) {
+      setSongPopup(null);
+      setPopupDucking(false);
+      return;
+    }
+
+    setSongPopup({
+      id: nowPlaying.id,
+      title: nowPlaying.title,
+      singerName: nowPlaying.singerName || 'ไม่ระบุตัวตน',
+      thumbnail: nowPlaying.thumbnail,
+    });
+    setPopupDucking(true);
+
+    const t = setTimeout(() => {
+      setSongPopup(null);
+      setPopupDucking(false);
+    }, 5000);
+    return () => clearTimeout(t);
+  }, [
+    nowPlaying?.id,
+    nowPlaying?.title,
+    nowPlaying?.singerName,
+    nowPlaying?.thumbnail,
+    effectiveMode,
+    scheduleState?.enabled,
+    activeSlot?.id,
+    activeSlot?.mode,
+    activeSlot?.showSongPopup,
+    state?.settings?.freeplayShowSongPopup,
+  ]);
 
   // Auto-skip countdown for unembeddable video when queue has next song
   useEffect(() => {
@@ -500,65 +551,67 @@ export function TvPage() {
                         <div
                           key={song.id}
                           className={idx > 0 ? 'divider-row' : ''}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            padding: '8px 0',
-                          }}
+                          style={{ padding: '10px 0' }}
                         >
-                          <span className="tabular" style={{ width: 22, color: 'var(--text-mist)' }}>
-                            {idx + 1}
-                          </span>
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div
-                              style={{
-                                fontSize: 'var(--text-sm)',
-                                fontWeight: 500,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {song.title}
-                            </div>
-                            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
-                              {song.singerName}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <span className="tabular" style={{ width: 22, color: 'var(--champagne)', fontWeight: 700 }}>
+                              {idx + 1}
+                            </span>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  fontSize: 'var(--text-sm)',
+                                  fontWeight: 500,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {song.title}
+                              </div>
+                              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+                                {song.singerName}
+                              </div>
                             </div>
                           </div>
-                          {idx > 0 && (
+                          <div className="queue-actions-row">
                             <button
-                              className="btn-icon"
-                              style={{ width: 34, height: 34 }}
-                              title="เล่นถัดไป"
+                              className="queue-action-btn"
+                              disabled={idx === 0}
                               onClick={() => playNext(song.id, selectedQueueKey)}
                             >
-                              <Radio size={14} color="var(--champagne)" />
+                              ลัดคิว
                             </button>
-                          )}
-                          <button
-                            className="btn-icon"
-                            style={{ width: 34, height: 34 }}
-                            disabled={idx === 0}
-                            onClick={() => reorderQueue(idx, idx - 1, selectedQueueKey)}
-                          >
-                            <ArrowUp size={14} />
-                          </button>
-                          <button
-                            className="btn-icon"
-                            style={{ width: 34, height: 34 }}
-                            disabled={idx === selectedQueue.length - 1}
-                            onClick={() => reorderQueue(idx, idx + 1, selectedQueueKey)}
-                          >
-                            <ArrowDown size={14} />
-                          </button>
-                          <button
-                            className="btn-icon"
-                            style={{ width: 34, height: 34 }}
-                            onClick={() => removeSong(song.id, selectedQueueKey)}
-                          >
-                            <Trash2 size={14} color="var(--crimson)" />
-                          </button>
+                            <button
+                              className="queue-action-btn"
+                              disabled={idx === 0}
+                              onClick={() => reorderQueue(idx, idx - 1, selectedQueueKey)}
+                            >
+                              <ArrowUp size={13} />
+                              ขึ้น
+                            </button>
+                            <button
+                              className="queue-action-btn"
+                              disabled={idx === selectedQueue.length - 1}
+                              onClick={() => reorderQueue(idx, idx + 1, selectedQueueKey)}
+                            >
+                              <ArrowDown size={13} />
+                              ลง
+                            </button>
+                            <button
+                              className="queue-action-btn"
+                              disabled={idx === selectedQueue.length - 1}
+                              onClick={() => moveToBottom(song.id, selectedQueueKey)}
+                            >
+                              ท้ายคิว
+                            </button>
+                            <button
+                              className="queue-action-btn"
+                              onClick={() => removeSong(song.id, selectedQueueKey)}
+                            >
+                              <Trash2 size={13} color="var(--crimson)" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -585,6 +638,7 @@ export function TvPage() {
             {drawer === 'settings' && (
               <SettingsPanel
                 state={state}
+                hostPin={hostPin}
                 showToast={showToast}
                 updateSettings={updateSettings}
                 verifyPin={verifyPin}
@@ -629,6 +683,51 @@ export function TvPage() {
         >
           <FireworksCanvas active={true} intense={false} />
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
+
+          {songPopup && (
+            <div className="song-popup-card" role="status">
+              <img
+                src={songPopup.thumbnail}
+                alt=""
+                width={112}
+                height={66}
+                style={{ borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
+              />
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    color: 'var(--champagne-bright)',
+                    marginBottom: 2,
+                  }}
+                >
+                  <Sparkles size={14} />
+                  เพลงถัดไปมาแล้ว!
+                </div>
+                <div
+                  className="font-display"
+                  style={{
+                    fontWeight: 700,
+                    fontSize: '1.05rem',
+                    lineHeight: 1.25,
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {songPopup.title}
+                </div>
+                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
+                  ขอโดย: <strong>{songPopup.singerName}</strong>
+                </div>
+              </div>
+            </div>
+          )}
           <div style={{ maxWidth: 880, position: 'relative', zIndex: 5 }}>
             <h1
               className="font-display"
@@ -739,6 +838,51 @@ export function TvPage() {
             </div>
           )}
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
+
+          {songPopup && (
+            <div className="song-popup-card" role="status">
+              <img
+                src={songPopup.thumbnail}
+                alt=""
+                width={112}
+                height={66}
+                style={{ borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
+              />
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    color: 'var(--champagne-bright)',
+                    marginBottom: 2,
+                  }}
+                >
+                  <Sparkles size={14} />
+                  เพลงถัดไปมาแล้ว!
+                </div>
+                <div
+                  className="font-display"
+                  style={{
+                    fontWeight: 700,
+                    fontSize: '1.05rem',
+                    lineHeight: 1.25,
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {songPopup.title}
+                </div>
+                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
+                  ขอโดย: <strong>{songPopup.singerName}</strong>
+                </div>
+              </div>
+            </div>
+          )}
           {showQrOnTv && <TvQrFloat url={joinUrl} mode={state.network?.activeMode} />}
           <TvDock {...dockProps} />
         </div>
@@ -749,7 +893,7 @@ export function TvPage() {
             videoId={nowPlaying.videoId}
             isPlaying={state.playerState.isPlaying}
             volume={state.playerState.volume}
-            ducked={siriDucking}
+            ducked={siriDucking || popupDucking}
             playbackNonce={state.playerState.playbackNonce}
             isLive={false}
             onEnded={(vid) => emitTvSongEnded(vid)}
@@ -831,6 +975,51 @@ export function TvPage() {
 
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
 
+          {songPopup && (
+            <div className="song-popup-card" role="status">
+              <img
+                src={songPopup.thumbnail}
+                alt=""
+                width={112}
+                height={66}
+                style={{ borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
+              />
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    color: 'var(--champagne-bright)',
+                    marginBottom: 2,
+                  }}
+                >
+                  <Sparkles size={14} />
+                  เพลงถัดไปมาแล้ว!
+                </div>
+                <div
+                  className="font-display"
+                  style={{
+                    fontWeight: 700,
+                    fontSize: '1.05rem',
+                    lineHeight: 1.25,
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {songPopup.title}
+                </div>
+                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
+                  ขอโดย: <strong>{songPopup.singerName}</strong>
+                </div>
+              </div>
+            </div>
+          )}
+
           {embedError && (
             <div
               style={{
@@ -899,13 +1088,62 @@ export function TvPage() {
             justifyContent: 'space-between',
             padding: '76px 60px 32px',
             backgroundImage:
-              'linear-gradient(90deg, rgba(6,9,22,0.86) 0%, rgba(6,9,22,0.52) 55%, rgba(6,9,22,0.68) 100%), url(/assets/ny-stage-backdrop.jpg)',
+              state.settings.lobbyBg === 'gradient'
+                ? 'radial-gradient(circle at 75% 35%, rgba(246, 210, 126, 0.16), transparent 55%), linear-gradient(160deg, #060916 0%, #0E1736 100%)'
+                : `linear-gradient(90deg, rgba(6,9,22,0.84) 0%, rgba(6,9,22,0.48) 55%, rgba(6,9,22,0.68) 100%), url(${
+                    state.settings.lobbyBg || '/assets/ny-stage-backdrop.jpg'
+                  })`,
             backgroundSize: 'cover',
             backgroundPosition: 'center',
           }}
         >
-          <FireworksCanvas active={true} intense={false} />
+          <FireworksCanvas active={state.settings.lobbyFireworks !== false} intense={false} />
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
+
+          {songPopup && (
+            <div className="song-popup-card" role="status">
+              <img
+                src={songPopup.thumbnail}
+                alt=""
+                width={112}
+                height={66}
+                style={{ borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
+              />
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    color: 'var(--champagne-bright)',
+                    marginBottom: 2,
+                  }}
+                >
+                  <Sparkles size={14} />
+                  เพลงถัดไปมาแล้ว!
+                </div>
+                <div
+                  className="font-display"
+                  style={{
+                    fontWeight: 700,
+                    fontSize: '1.05rem',
+                    lineHeight: 1.25,
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {songPopup.title}
+                </div>
+                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
+                  ขอโดย: <strong>{songPopup.singerName}</strong>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div
             style={{

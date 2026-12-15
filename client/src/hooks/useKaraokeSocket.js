@@ -169,7 +169,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
       emitAck('queue:add', {
         ...video,
         queueKey,
-        singerName: singerName.trim() || 'เพื่อนในวง',
+        singerName: singerName.trim() || 'ไม่ระบุตัวตน',
         clientId,
       }),
     [emitAck, singerName, clientId]
@@ -193,8 +193,13 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   );
 
   const playNext = useCallback(
-    (songId, queueKey) => emitAck('queue:play-next', { songId, queueKey, pin: hostPin }),
-    [emitAck, hostPin]
+    (songId, queueKey) => emitAck('queue:play-next', { songId, queueKey }),
+    [emitAck]
+  );
+
+  const moveToBottom = useCallback(
+    (songId, queueKey) => emitAck('queue:move-bottom', { songId, queueKey }),
+    [emitAck]
   );
 
   const clearQueue = useCallback(
@@ -282,6 +287,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     removeSong,
     reorderQueue,
     playNext,
+    moveToBottom,
     clearQueue,
     sendPlayerCmd,
     saveSchedule,

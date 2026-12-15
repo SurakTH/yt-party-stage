@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { BellRing, Check, Copy, ShieldCheck, Sparkles, Volume2, Wifi } from 'lucide-react';
+import { BellRing, Check, Copy, Image as ImageIcon, RotateCcw, ShieldCheck, Sparkles, Upload, Volume2, Wifi } from 'lucide-react';
 import { QrCodeBox } from './QrCodeBox.jsx';
 import { speakThai } from '../utils/siriVoice.js';
 
 export function SettingsPanel({
   state,
+  hostPin,
   showToast,
   updateSettings,
   verifyPin,
@@ -14,6 +15,7 @@ export function SettingsPanel({
   const [customHost, setCustomHost] = useState(state?.settings?.customHost || '');
   const [newPin, setNewPin] = useState('');
   const [copied, setCopied] = useState(false);
+  const [uploadingLobbyBg, setUploadingLobbyBg] = useState(false);
 
   const voice = state?.settings?.voice || {
     enabled: true,
@@ -38,6 +40,43 @@ export function SettingsPanel({
       },
     });
   };
+
+  const handleLobbyBgUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingLobbyBg(true);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const resp = await fetch('/api/upload-bg', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-host-pin': hostPin || '',
+        },
+        body: JSON.stringify({ dataUrl }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.url) {
+        await updateSettings({ lobbyBg: data.url });
+        showToast?.('เปลี่ยนพื้นหลังหน้าพักแล้ว');
+      } else {
+        showToast?.(data?.error || 'อัปโหลดรูปไม่สำเร็จ');
+      }
+    } catch {
+      showToast?.('อัปโหลดรูปไม่สำเร็จ');
+    } finally {
+      setUploadingLobbyBg(false);
+    }
+  };
+
+  const currentLobbyBg = state?.settings?.lobbyBg || '/assets/ny-stage-backdrop.jpg';
+  const lobbyFireworks = state?.settings?.lobbyFireworks !== false;
+  const freeplayShowSongPopup = state?.settings?.freeplayShowSongPopup !== false;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -74,6 +113,11 @@ export function SettingsPanel({
             checked={voice.announceNextSong}
             onToggle={() => toggleVoice('announceNextSong')}
           />
+          <VoiceRow
+            label="ป๊อปอัปน่ารัก + หรี่เสียงตอนขึ้นเพลง (โหมดอิสระ)"
+            checked={freeplayShowSongPopup}
+            onToggle={() => updateSettings({ freeplayShowSongPopup: !freeplayShowSongPopup })}
+          />
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
@@ -100,6 +144,74 @@ export function SettingsPanel({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Custom Lobby Background */}
+      <div className="surface-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
+          <ImageIcon size={18} color="var(--champagne)" />
+          พื้นหลังหน้าจอพัก (ตอนยังไม่มีคิว)
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          <button
+            type="button"
+            className={currentLobbyBg === '/assets/ny-stage-backdrop.jpg' ? 'btn-primary' : 'btn-secondary'}
+            style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+            onClick={() => updateSettings({ lobbyBg: '/assets/ny-stage-backdrop.jpg' })}
+          >
+            พลุปีใหม่
+          </button>
+          <button
+            type="button"
+            className={currentLobbyBg === '/assets/ny-countdown-backdrop.jpg' ? 'btn-primary' : 'btn-secondary'}
+            style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+            onClick={() => updateSettings({ lobbyBg: '/assets/ny-countdown-backdrop.jpg' })}
+          >
+            ประกายแชมเปญ
+          </button>
+          <button
+            type="button"
+            className={currentLobbyBg === 'gradient' ? 'btn-primary' : 'btn-secondary'}
+            style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+            onClick={() => updateSettings({ lobbyBg: 'gradient' })}
+          >
+            ฟ้ายามค่ำคืน
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <label className="btn-secondary" style={{ flex: 1 }}>
+            <Upload size={16} />
+            {uploadingLobbyBg ? 'กำลังอัปโหลด...' : 'อัปโหลดรูปเอง (PNG/JPG)'}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={handleLobbyBgUpload}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() =>
+              updateSettings({
+                lobbyBg: '/assets/ny-stage-backdrop.jpg',
+                lobbyFireworks: true,
+              })
+            }
+            title="รีเซ็ตกลับภาพเดิม"
+          >
+            <RotateCcw size={16} />
+            รีเซ็ต
+          </button>
+        </div>
+
+        <VoiceRow
+          label="แสดงแอนิเมชันพลุบนหน้าจอพัก"
+          checked={lobbyFireworks}
+          onToggle={() => updateSettings({ lobbyFireworks: !lobbyFireworks })}
+        />
       </div>
 
       {/* Network & QR Mode */}

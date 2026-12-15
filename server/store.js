@@ -18,6 +18,7 @@ export function getNewYearPreset() {
       screenBgImage: '',
       countdownMode: 'clock',
       countdownTargetTime: '22:00',
+      showSongPopup: true,
       enabled: true,
     },
     {
@@ -34,6 +35,7 @@ export function getNewYearPreset() {
       screenBgImage: '',
       countdownMode: 'clock',
       countdownTargetTime: '23:50',
+      showSongPopup: true,
       enabled: true,
     },
     {
@@ -66,6 +68,7 @@ export function getNewYearPreset() {
       screenBgImage: '',
       countdownMode: 'clock',
       countdownTargetTime: '02:30',
+      showSongPopup: true,
       enabled: true,
     },
   ];
@@ -155,6 +158,9 @@ export function createDefaultState() {
       pinEnabled: true,
       networkMode: 'lan',
       customHost: '',
+      freeplayShowSongPopup: true,
+      lobbyBg: '/assets/ny-stage-backdrop.jpg',
+      lobbyFireworks: true,
       voice: {
         enabled: true,
         announceWarnings: true,

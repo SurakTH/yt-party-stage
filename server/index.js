@@ -257,6 +257,7 @@ export function createKaraokeServer(options = {}) {
         screenBgImage,
         countdownMode,
         countdownTargetTime,
+        showSongPopup: raw.showSongPopup !== false,
         enabled: raw.enabled !== false,
       });
     }
@@ -495,7 +496,7 @@ export function createKaraokeServer(options = {}) {
         thumbnail:
           sanitizeText(payload.thumbnail, 300) ||
           `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-        singerName: sanitizeText(payload.singerName, 40) || 'เพื่อนในวง',
+        singerName: sanitizeText(payload.singerName, 40) || 'ไม่ระบุตัวตน',
         clientId: sanitizeText(payload.clientId, 60) || 'guest',
         addedAt: Date.now(),
       };
@@ -561,9 +562,6 @@ export function createKaraokeServer(options = {}) {
     });
 
     socket.on('queue:reorder', (payload = {}, ack) => {
-      const auth = isHostAuthorized(payload.pin, ip);
-      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
-
       const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
       const list = getQueueList(targetKey);
       const { fromIndex, toIndex } = payload;
@@ -585,15 +583,24 @@ export function createKaraokeServer(options = {}) {
     });
 
     socket.on('queue:play-next', (payload = {}, ack) => {
-      const auth = isHostAuthorized(payload.pin, ip);
-      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
-
       const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
       const list = getQueueList(targetKey);
       const idx = list.findIndex((s) => s.id === payload.songId);
       if (idx === -1) return ack?.({ ok: false, error: 'ไม่พบเพลงในคิว' });
       const [item] = list.splice(idx, 1);
       list.unshift(item);
+      store.save();
+      broadcastState();
+      ack?.({ ok: true });
+    });
+
+    socket.on('queue:move-bottom', (payload = {}, ack) => {
+      const targetKey = sanitizeText(payload.queueKey, 40) || getActiveQueueKey();
+      const list = getQueueList(targetKey);
+      const idx = list.findIndex((s) => s.id === payload.songId);
+      if (idx === -1) return ack?.({ ok: false, error: 'ไม่พบเพลงในคิว' });
+      const [item] = list.splice(idx, 1);
+      list.push(item);
       store.save();
       broadcastState();
       ack?.({ ok: true });
@@ -832,6 +839,26 @@ export function createKaraokeServer(options = {}) {
       }
       if (typeof payload.customHost === 'string') {
         s.customHost = sanitizeText(payload.customHost, 120);
+      }
+      if (typeof payload.freeplayShowSongPopup === 'boolean') {
+        s.freeplayShowSongPopup = payload.freeplayShowSongPopup;
+      }
+      if (typeof payload.lobbyFireworks === 'boolean') {
+        s.lobbyFireworks = payload.lobbyFireworks;
+      }
+      if (typeof payload.lobbyBg === 'string') {
+        const bg = sanitizeText(payload.lobbyBg, 200);
+        const allowedPresets = new Set([
+          '/assets/ny-stage-backdrop.jpg',
+          '/assets/ny-countdown-backdrop.jpg',
+          'gradient',
+        ]);
+        if (
+          allowedPresets.has(bg) ||
+          /^\/uploads\/[A-Za-z0-9_-]+\.(png|jpg|webp)$/.test(bg)
+        ) {
+          s.lobbyBg = bg;
+        }
       }
       if (payload.voice && typeof payload.voice === 'object') {
         s.voice = {

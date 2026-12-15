@@ -527,6 +527,89 @@ a:focus-visible {
   font-weight: 700;
 }
 
+/* Cute Next-Song Pop-up (Top-Center, lyrics-safe) */
+@keyframes songPopIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.song-popup-card {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px 12px 12px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, rgba(24, 34, 68, 0.96), rgba(11, 16, 36, 0.96));
+  border: 1.5px solid var(--champagne);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.65), 0 0 32px rgba(246, 210, 126, 0.25);
+  backdrop-filter: blur(16px);
+  max-width: min(560px, 92vw);
+  animation: songPopIn 320ms var(--ease-out);
+  pointer-events: none;
+}
+
+/* First-Visit Name Welcome Pop-up (Mobile) */
+.welcome-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(4, 6, 15, 0.78);
+  backdrop-filter: blur(8px);
+}
+.welcome-modal-card {
+  width: 100%;
+  max-width: 400px;
+  background: linear-gradient(160deg, rgba(20, 29, 58, 0.98), rgba(10, 15, 34, 0.98));
+  border: 1.5px solid var(--border-gold);
+  border-radius: 24px;
+  padding: 24px 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+}
+
+/* 4-Way Queue Reorder Action Strip */
+.queue-actions-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.queue-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-ivory);
+  font-size: 0.8rem;
+  font-weight: 500;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+.queue-action-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-gold);
+}
+.queue-action-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

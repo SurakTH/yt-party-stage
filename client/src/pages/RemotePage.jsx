@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowDown,
   ArrowUp,
   ListMusic,
   Lock,
@@ -7,12 +8,16 @@ import {
   Pause,
   Play,
   QrCode,
+  RotateCcw,
   Search,
   SkipForward,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Unlock,
   User,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { ActivitySelector } from '../components/ActivitySelector.jsx';
 import { SchedulePanel } from '../components/SchedulePanel.jsx';
@@ -47,7 +52,9 @@ export function RemotePage({ defaultTab = 'search' }) {
     logoutHost,
     addSong,
     removeSong,
+    reorderQueue,
     playNext,
+    moveToBottom,
     sendPlayerCmd,
     saveSchedule,
     toggleScheduleEnabled,
@@ -61,6 +68,10 @@ export function RemotePage({ defaultTab = 'search' }) {
 
   const [tab, setTab] = useState(defaultTab);
   const [selectedQueueKey, setSelectedQueueKey] = useState('freeplay');
+  const [showWelcomeName, setShowWelcomeName] = useState(
+    () => localStorage.getItem('karaoke_name_onboarded') !== '1'
+  );
+  const [draftWelcomeName, setDraftWelcomeName] = useState(singerName);
   const [showNameModal, setShowNameModal] = useState(false);
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -78,12 +89,17 @@ export function RemotePage({ defaultTab = 'search' }) {
     );
   }, [activeQueueKey]);
 
-  // If user locks Host while on host tab, return cleanly to search tab
   useEffect(() => {
     if (tab === 'host' && !isHostUnlocked) {
       setTab('search');
     }
   }, [tab, isHostUnlocked]);
+
+  const finishOnboarding = (nameToSave) => {
+    setSingerName(nameToSave.trim());
+    localStorage.setItem('karaoke_name_onboarded', '1');
+    setShowWelcomeName(false);
+  };
 
   const handleAdd = async (video) => {
     const res = await addSong(video, selectedQueueKey);
@@ -115,9 +131,57 @@ export function RemotePage({ defaultTab = 'search' }) {
       ? 'ตอนนี้ (เล่นอิสระ)'
       : state?.schedule?.find((s) => s.id === selectedQueueKey)?.title || 'กิจกรรม';
 
+  const currentVolume = state?.playerState?.volume ?? 85;
+
   return (
     <>
       {toast && <div className="toast-banner">{toast}</div>}
+
+      {/* First-Visit Welcome Name Pop-up */}
+      {showWelcomeName && (
+        <div className="welcome-modal-backdrop" role="dialog" aria-modal="true" aria-label="ตั้งชื่อเล่น">
+          <form
+            className="welcome-modal-card"
+            onSubmit={(e) => {
+              e.preventDefault();
+              finishOnboarding(draftWelcomeName);
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--champagne-bright)', marginBottom: 8 }}>
+              <Sparkles size={20} />
+              <span style={{ fontWeight: 700 }}>ยินดีต้อนรับเข้าสู่วงปาร์ตี้!</span>
+            </div>
+            <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
+              คุณชื่ออะไรดี?
+            </h2>
+            <p style={{ color: 'var(--text-mist)', fontSize: 'var(--text-sm)', margin: '0 0 16px' }}>
+              ใส่ชื่อเล่นไว้โชว์บนจอทีวีตอนขึ้นเพลงของคุณ (หรือกดข้ามเพื่อใช้ "ไม่ระบุตัวตน")
+            </p>
+            <input
+              className="field-input"
+              placeholder="ใส่ชื่อเล่นของคุณ..."
+              value={draftWelcomeName}
+              onChange={(e) => setDraftWelcomeName(e.target.value)}
+              maxLength={40}
+              autoFocus
+              style={{ marginBottom: 14 }}
+            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button type="submit" className="btn-primary" style={{ width: '100%' }}>
+                เริ่มเลือกเพลงเลย
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ width: '100%' }}
+                onClick={() => finishOnboarding('')}
+              >
+                ข้าม (ไม่ระบุตัวตน)
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <div className="remote-shell">
         <header
@@ -160,7 +224,7 @@ export function RemotePage({ defaultTab = 'search' }) {
               onClick={() => setShowNameModal((v) => !v)}
             >
               <User size={14} color="var(--champagne)" />
-              {singerName.trim() || 'ชื่อเล่น'}
+              {singerName.trim() || 'ไม่ระบุตัวตน'}
             </button>
 
             <button
@@ -196,7 +260,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                 marginBottom: 6,
               }}
             >
-              ชื่อคนขอเพลง (จำไว้ในมือถือของคุณ)
+              ชื่อคนขอเพลง (เว้นว่างไว้ = ไม่ระบุตัวตน)
             </label>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
@@ -241,7 +305,7 @@ export function RemotePage({ defaultTab = 'search' }) {
           </form>
         )}
 
-        {/* Activity Selector (Visible whenever Karaoke slots exist for pre-queueing) */}
+        {/* Activity Selector */}
         {tab !== 'host' && state && (
           <div style={{ marginBottom: 14 }}>
             <ActivitySelector
@@ -260,7 +324,7 @@ export function RemotePage({ defaultTab = 'search' }) {
           />
         )}
 
-        {/* Tab 2: Queue & Schedule */}
+        {/* Tab 2: Queue & Schedule (4-way reorder enabled for ALL guests!) */}
         {tab === 'queue' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <section className="surface-panel" style={{ padding: 14 }}>
@@ -279,54 +343,80 @@ export function RemotePage({ defaultTab = 'search' }) {
                       <div
                         key={song.id}
                         className={idx > 0 ? 'divider-row' : ''}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 10,
-                          padding: '10px 0',
-                        }}
+                        style={{ padding: '12px 0' }}
                       >
-                        <span
-                          className="tabular"
-                          style={{ width: 24, color: 'var(--champagne)', fontWeight: 700 }}
-                        >
-                          {idx + 1}
-                        </span>
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div
-                            style={{
-                              fontWeight: 500,
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span
+                            className="tabular"
+                            style={{ width: 24, color: 'var(--champagne)', fontWeight: 700, flexShrink: 0 }}
                           >
-                            {song.title}
+                            {idx + 1}
+                          </span>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                fontWeight: 600,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {song.title}
+                            </div>
+                            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+                              {song.singerName}
+                              {song.durationText ? ` • ${song.durationText}` : ''}
+                            </div>
                           </div>
-                          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
-                            {song.singerName}
-                            {song.durationText ? ` • ${song.durationText}` : ''}
-                          </div>
+                          {canDelete && (
+                            <button
+                              className="btn-icon"
+                              style={{ width: 36, height: 36, flexShrink: 0 }}
+                              title="ลบเพลง"
+                              onClick={() => removeSong(song.id, selectedQueueKey)}
+                            >
+                              <Trash2 size={15} color="var(--crimson)" />
+                            </button>
+                          )}
                         </div>
 
-                        {isHostUnlocked && idx > 0 && (
+                        {/* 4-Way Queue Controls for EVERYONE (No PIN required) */}
+                        <div className="queue-actions-row">
                           <button
-                            className="btn-icon"
-                            title="ลัดคิวเล่นถัดไป"
+                            type="button"
+                            className="queue-action-btn"
+                            disabled={idx === 0}
                             onClick={() => playNext(song.id, selectedQueueKey)}
                           >
-                            <ArrowUp size={15} />
+                            ลัดคิว
                           </button>
-                        )}
-                        {canDelete && (
                           <button
-                            className="btn-icon"
-                            title="ลบ"
-                            onClick={() => removeSong(song.id, selectedQueueKey)}
+                            type="button"
+                            className="queue-action-btn"
+                            disabled={idx === 0}
+                            onClick={() => reorderQueue(idx, idx - 1, selectedQueueKey)}
                           >
-                            <Trash2 size={15} color="var(--crimson)" />
+                            <ArrowUp size={13} />
+                            ขึ้น
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            className="queue-action-btn"
+                            disabled={idx === selectedQueue.length - 1}
+                            onClick={() => reorderQueue(idx, idx + 1, selectedQueueKey)}
+                          >
+                            <ArrowDown size={13} />
+                            ลง
+                          </button>
+                          <button
+                            type="button"
+                            className="queue-action-btn"
+                            disabled={idx === selectedQueue.length - 1}
+                            onClick={() => moveToBottom(song.id, selectedQueueKey)}
+                          >
+                            ท้ายคิว
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -367,9 +457,106 @@ export function RemotePage({ defaultTab = 'search' }) {
           </div>
         )}
 
-        {/* Tab 3: Inline Host Control (Zero path jumping!) */}
+        {/* Tab 3: Full Mobile Host Control */}
         {tab === 'host' && isHostUnlocked && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Full Mobile TV Player Controller */}
+            <section className="surface-panel" style={{ padding: 16 }}>
+              <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 12px' }}>
+                ควบคุมการเล่นบนจอทีวี
+              </h2>
+
+              {nowPlaying ? (
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14 }}>
+                  <img
+                    src={nowPlaying.thumbnail}
+                    alt=""
+                    width={84}
+                    height={50}
+                    style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{nowPlaying.title}</div>
+                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)' }}>
+                      ขอโดย: {nowPlaying.singerName}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p style={{ color: 'var(--text-mist)', margin: '0 0 14px', fontSize: 'var(--text-sm)' }}>
+                  ยังไม่มีเพลงที่กำลังเล่น
+                </p>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 14 }}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ padding: '8px 10px' }}
+                  onClick={() =>
+                    sendPlayerCmd(state?.playerState?.isPlaying ? 'pause' : 'play')
+                  }
+                >
+                  {state?.playerState?.isPlaying ? <Pause size={17} /> : <Play size={17} />}
+                  {state?.playerState?.isPlaying ? 'หยุด' : 'เล่น'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ padding: '8px 10px' }}
+                  onClick={() => sendPlayerCmd('skip')}
+                >
+                  <SkipForward size={17} />
+                  ข้ามเพลง
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ padding: '8px 10px' }}
+                  onClick={() => sendPlayerCmd('replay')}
+                >
+                  <RotateCcw size={17} />
+                  เริ่มใหม่
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  style={{ width: 38, height: 38 }}
+                  onClick={() => sendPlayerCmd('volume', currentVolume > 0 ? 0 : 85)}
+                  title={currentVolume > 0 ? 'ปิดเสียง' : 'เปิดเสียง'}
+                >
+                  {currentVolume > 0 ? <Volume2 size={17} /> : <VolumeX size={17} color="var(--crimson)" />}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={currentVolume}
+                  onChange={(e) => sendPlayerCmd('volume', Number(e.target.value))}
+                  style={{ flex: 1, accentColor: 'var(--champagne)' }}
+                  aria-label="ระดับเสียงทีวี"
+                />
+                <span className="tabular" style={{ width: 42, textAlign: 'right', fontSize: 'var(--text-sm)' }}>
+                  {currentVolume}%
+                </span>
+              </div>
+
+              <button
+                type="button"
+                className={state?.playerState?.showQrOnTv ? 'btn-primary' : 'btn-secondary'}
+                style={{ width: '100%' }}
+                onClick={() => sendPlayerCmd('toggle-qr')}
+              >
+                <QrCode size={18} />
+                {state?.playerState?.showQrOnTv
+                  ? 'ซ่อน QR Code บนจอทีวี'
+                  : 'แสดง QR Code บนจอทีวี'}
+              </button>
+            </section>
+
             <SchedulePanel
               state={state}
               scheduleState={scheduleState}
@@ -384,6 +571,7 @@ export function RemotePage({ defaultTab = 'search' }) {
             />
             <SettingsPanel
               state={state}
+              hostPin={hostPin}
               showToast={showToast}
               updateSettings={updateSettings}
               verifyPin={verifyPin}
@@ -460,7 +648,7 @@ export function RemotePage({ defaultTab = 'search' }) {
         </div>
       )}
 
-      {/* Bottom Tab Bar (2 tabs for guests, 3 tabs when Host unlocked — zero page jumps) */}
+      {/* Bottom Tab Bar */}
       <nav className="remote-tabbar" aria-label="เมนูหลักมือถือ">
         <div
           className="remote-tabbar-inner"
