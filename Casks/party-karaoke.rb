@@ -1,6 +1,6 @@
 cask "party-karaoke" do
-  version "2.3.0"
-  sha256 "1648b50a880375cef9c42b24497bf26e9a3af475e2019b9bd5b0ddf7fc32b604"
+  version "2.3.1"
+  sha256 "e28b43803eb303c6fbd22685bae96d7af628204cffdbc3771214343b082c8b3f"
 
   url "https://github.com/SurakTH/yt-party-stage/releases/download/v#{version}/Party-Karaoke-#{version}-arm64.dmg"
   name "Party Karaoke"
