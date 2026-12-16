@@ -736,21 +736,42 @@ test('Party v3 features: queue:add-batch (playlist safety), Auto-DJ + immediate 
     assert.equal(badSpin.ok, false);
 
     const spinEvents = [];
+    const closeSpinEvents = [];
     tv.on('event:spin-wheel', (ev) => spinEvents.push(ev));
+    tv.on('event:close-spin-wheel', (ev) => closeSpinEvents.push(ev));
     const okSpin = await emitWithAck(guest, 'tv:spin-wheel', {
       pin: '1234',
       title: 'ใครร้องต่อ?',
       items: ['พีท', 'มิ้นท์', 'บีม'],
+      autoCloseSeconds: 5,
     });
     assert.equal(okSpin.ok, true);
+    assert.equal(okSpin.autoCloseSeconds, 5);
     assert.ok(['พีท', 'มิ้นท์', 'บีม'].includes(okSpin.winner));
+
+    const staySpin = await emitWithAck(guest, 'tv:spin-wheel', {
+      pin: '1234',
+      title: 'ค้างไว้',
+      items: ['A', 'B'],
+      autoCloseSeconds: 0,
+    });
+    assert.equal(staySpin.ok, true);
+    assert.equal(staySpin.autoCloseSeconds, 0);
+
+    const badCloseSpin = await emitWithAck(guest, 'tv:close-spin-wheel', {});
+    assert.equal(badCloseSpin.ok, false);
+    const okCloseSpin = await emitWithAck(guest, 'tv:close-spin-wheel', { pin: '1234' });
+    assert.equal(okCloseSpin.ok, true);
 
     const wrappedEvents = [];
     tv.on('event:show-wrapped', (ev) => wrappedEvents.push(ev));
     const okWrapped = await emitWithAck(guest, 'tv:show-wrapped', { pin: '1234' });
     assert.equal(okWrapped.ok, true);
     await new Promise((r) => setTimeout(r, 40));
-    assert.equal(spinEvents.length, 1);
+    assert.equal(spinEvents.length, 2);
+    assert.equal(spinEvents[0].autoCloseSeconds, 5);
+    assert.equal(spinEvents[1].autoCloseSeconds, 0);
+    assert.equal(closeSpinEvents.length, 1);
     assert.equal(wrappedEvents.length, 1);
 
     // 5. Party Photo Polaroid (validates base64 image, respects photosEnabled toggle)

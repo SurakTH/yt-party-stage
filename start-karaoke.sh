@@ -8,14 +8,21 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 if [ ! -d "node_modules" ]; then
-  npm install
+  npm install --no-fund
 fi
 
 if [ ! -d "client/node_modules" ]; then
-  npm --prefix client install
+  npm --prefix client install --no-fund
 fi
 
-if [ ! -d "client/dist" ]; then
+NEEDS_BUILD=0
+if [ ! -f "client/dist/index.html" ]; then
+  NEEDS_BUILD=1
+elif [ -n "$(find client/src client/index.html client/package.json -newer client/dist/index.html 2>/dev/null | head -n 1)" ]; then
+  NEEDS_BUILD=1
+fi
+
+if [ "$NEEDS_BUILD" -eq 1 ]; then
   npm run build
 fi
 

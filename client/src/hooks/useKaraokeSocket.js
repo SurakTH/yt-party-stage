@@ -29,6 +29,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const [announceEvent, setAnnounceEvent] = useState(null);
   const [reactionEvent, setReactionEvent] = useState(null);
   const [spinWheelEvent, setSpinWheelEvent] = useState(null);
+  const [closeSpinEvent, setCloseSpinEvent] = useState(null);
   const [wrappedEvent, setWrappedEvent] = useState(null);
   const [photoEvent, setPhotoEvent] = useState(null);
 
@@ -133,6 +134,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
       if (ev && typeof ev === 'object') {
         setSpinWheelEvent(ev);
       }
+    });
+
+    socket.on('event:close-spin-wheel', (ev) => {
+      setCloseSpinEvent(ev || { at: Date.now() });
     });
 
     socket.on('event:show-wrapped', (ev) => {
@@ -377,6 +382,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     setSpinWheelEvent(null);
   }, []);
 
+  const clearCloseSpinEvent = useCallback(() => {
+    setCloseSpinEvent(null);
+  }, []);
+
   const clearWrappedEvent = useCallback(() => {
     setWrappedEvent(null);
   }, []);
@@ -398,7 +407,13 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   );
 
   const triggerSpinWheel = useCallback(
-    (title, items) => emitAck('tv:spin-wheel', { title, items, pin: hostPin }),
+    (title, items, autoCloseSeconds = 10) =>
+      emitAck('tv:spin-wheel', { title, items, autoCloseSeconds, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const closeSpinWheel = useCallback(
+    () => emitAck('tv:close-spin-wheel', { pin: hostPin }),
     [emitAck, hostPin]
   );
 
@@ -488,11 +503,14 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     addSongBatch,
     spinWheelEvent,
     clearSpinWheelEvent,
+    closeSpinEvent,
+    clearCloseSpinEvent,
     wrappedEvent,
     clearWrappedEvent,
     photoEvent,
     clearPhotoEvent,
     triggerSpinWheel,
+    closeSpinWheel,
     triggerShowWrapped,
     sendPartyPhoto,
   };

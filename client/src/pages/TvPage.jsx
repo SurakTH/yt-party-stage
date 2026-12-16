@@ -99,6 +99,8 @@ export function TvPage() {
     addSongBatch,
     spinWheelEvent,
     clearSpinWheelEvent,
+    closeSpinEvent,
+    clearCloseSpinEvent,
     wrappedEvent,
     clearWrappedEvent,
     photoEvent,
@@ -281,6 +283,13 @@ export function TvPage() {
     setActiveSpin(spinWheelEvent);
     clearSpinWheelEvent();
   }, [spinWheelEvent, clearSpinWheelEvent]);
+
+  // Handle Remote Host Close Spin Wheel Event
+  useEffect(() => {
+    if (!closeSpinEvent) return;
+    setActiveSpin(null);
+    clearCloseSpinEvent();
+  }, [closeSpinEvent, clearCloseSpinEvent]);
 
   // Handle Party Wrapped Showcase Event
   useEffect(() => {
@@ -1339,7 +1348,7 @@ export function TvPage() {
                 fontWeight: 800,
                 color: 'var(--champagne-bright)',
                 lineHeight: 1,
-                textShadow: '0 0 40px rgba(246,210,126,0.4)',
+                textShadow: '0 0 44px var(--accent-glow)',
               }}
             >
               {(() => {
@@ -1702,7 +1711,7 @@ export function TvPage() {
                   color: 'var(--champagne-bright)',
                   lineHeight: 1,
                   marginBottom: 16,
-                  textShadow: '0 0 40px rgba(246, 210, 126, 0.35)',
+                  textShadow: '0 0 44px var(--accent-glow)',
                 }}
               >
                 {scheduleState?.nowClock || '00:00:00'}
@@ -2028,7 +2037,7 @@ export function TvPage() {
                 fontWeight: 800,
                 color: 'var(--champagne-bright)',
                 lineHeight: 1.12,
-                textShadow: '0 0 48px rgba(246, 210, 126, 0.5)',
+                textShadow: '0 0 44px var(--accent-glow)',
               }}
             >
               {welcomeSplash.title}

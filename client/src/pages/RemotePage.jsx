@@ -82,6 +82,7 @@ export function RemotePage({ defaultTab = 'search' }) {
     clearHistory,
     addSongBatch,
     triggerSpinWheel,
+    closeSpinWheel,
     triggerShowWrapped,
     sendPartyPhoto,
   } = useKaraokeSocket({ isTv: false });
@@ -1053,6 +1054,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                     queues={queues}
                     nowPlaying={nowPlaying}
                     onSpin={triggerSpinWheel}
+                    onCloseTvWheel={closeSpinWheel}
                     showToast={showToast}
                   />
                 </section>

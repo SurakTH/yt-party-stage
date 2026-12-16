@@ -5,6 +5,14 @@ import { computePartyWrapped } from '../utils/partyStats.js';
 const DRAFT_KEY = 'karaoke_spin_wheel_draft';
 const DEFAULT_TITLE = 'ใครร้องเพลงต่อไป?';
 const DEFAULT_ITEMS = ['ร้องเพลงถัดไป!', 'ชนแก้ว 1 ที!', 'โชว์เต้น 10 วิ', 'รอดตัวสบาย!'];
+const DEFAULT_AUTO_CLOSE = 10;
+
+const AUTO_CLOSE_OPTIONS = [
+  { value: 5, label: '5 วิ' },
+  { value: 10, label: '10 วิ' },
+  { value: 20, label: '20 วิ' },
+  { value: 0, label: 'ค้างไว้' },
+];
 
 const FUN_GAME_ITEMS = [
   'ร้องเพลงถัดไป!',
@@ -21,12 +29,14 @@ function loadDraft() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object') {
+      const savedSec = Number(parsed.autoCloseSeconds);
       return {
         title: typeof parsed.title === 'string' ? parsed.title : DEFAULT_TITLE,
         items:
           Array.isArray(parsed.items) && parsed.items.length > 0
             ? parsed.items.slice(0, 16)
             : DEFAULT_ITEMS,
+        autoCloseSeconds: [0, 5, 10, 20].includes(savedSec) ? savedSec : DEFAULT_AUTO_CLOSE,
       };
     }
   } catch {
@@ -40,21 +50,25 @@ export function SpinWheelPanel({
   queues = {},
   nowPlaying = null,
   onSpin,
+  onCloseTvWheel,
   showToast,
   onAfterSpin,
 }) {
   const [title, setTitle] = useState(() => loadDraft()?.title ?? DEFAULT_TITLE);
   const [items, setItems] = useState(() => loadDraft()?.items ?? DEFAULT_ITEMS);
+  const [autoCloseSeconds, setAutoCloseSeconds] = useState(
+    () => loadDraft()?.autoCloseSeconds ?? DEFAULT_AUTO_CLOSE
+  );
   const [newItem, setNewItem] = useState('');
   const [spinning, setSpinning] = useState(false);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ title, items }));
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ title, items, autoCloseSeconds }));
     } catch {
       // ignore storage errors
     }
-  }, [title, items]);
+  }, [title, items, autoCloseSeconds]);
 
   const fillFromGuests = () => {
     const names = new Set();
@@ -104,7 +118,7 @@ export function SpinWheelPanel({
       return;
     }
     setSpinning(true);
-    const res = await onSpin?.(title.trim() || 'สุ่มผู้โชคดีปาร์ตี้!', items);
+    const res = await onSpin?.(title.trim() || 'สุ่มผู้โชคดีปาร์ตี้!', items, autoCloseSeconds);
     setSpinning(false);
     if (res?.ok) {
       onAfterSpin?.();
@@ -201,6 +215,28 @@ export function SpinWheelPanel({
         </button>
       </div>
 
+      <div>
+        <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)', marginBottom: 6 }}>
+          แสดงผลผู้โชคดีบนจอทีวี:
+        </div>
+        <div
+          className="segmented"
+          style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)' }}
+        >
+          {AUTO_CLOSE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className={`segmented-btn ${autoCloseSeconds === opt.value ? 'active-gold' : ''}`}
+              style={{ padding: '6px 4px', fontSize: '0.8rem' }}
+              onClick={() => setAutoCloseSeconds(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <button
         type="button"
         className="btn-primary"
@@ -210,6 +246,21 @@ export function SpinWheelPanel({
         <Dices size={18} />
         {spinning ? 'กำลังหมุน...' : 'หมุนวงล้อขึ้นจอทีวี!'}
       </button>
+
+      {onCloseTvWheel && (
+        <button
+          type="button"
+          className="btn-secondary"
+          style={{ minHeight: 38, fontSize: 'var(--text-sm)' }}
+          onClick={async () => {
+            const res = await onCloseTvWheel();
+            if (res?.ok) showToast?.('ปิดวงล้อบนจอทีวีแล้ว');
+          }}
+        >
+          <X size={15} />
+          ปิดวงล้อบนจอทีวี
+        </button>
+      )}
     </div>
   );
 }

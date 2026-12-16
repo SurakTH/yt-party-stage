@@ -745,6 +745,10 @@ export function createKaraokeServer(options = {}) {
       const winnerIndex = crypto.randomInt(0, items.length);
       const winner = items[winnerIndex];
       const title = sanitizeText(payload.title, 60) || 'สุ่มผู้โชคดีปาร์ตี้!';
+      const rawAutoClose = Number(payload.autoCloseSeconds);
+      const autoCloseSeconds = Number.isFinite(rawAutoClose)
+        ? Math.min(120, Math.max(0, Math.round(rawAutoClose)))
+        : 10;
 
       io.emit('event:spin-wheel', {
         id: nanoid(8),
@@ -752,9 +756,18 @@ export function createKaraokeServer(options = {}) {
         items,
         winnerIndex,
         winner,
+        autoCloseSeconds,
         at: Date.now(),
       });
-      ack?.({ ok: true, winner, winnerIndex });
+      ack?.({ ok: true, winner, winnerIndex, autoCloseSeconds });
+    });
+
+    socket.on('tv:close-spin-wheel', (payload = {}, ack) => {
+      const auth = isHostAuthorized(payload.pin, ip);
+      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
+
+      io.emit('event:close-spin-wheel', { at: Date.now() });
+      ack?.({ ok: true });
     });
 
     socket.on('tv:show-wrapped', (payload = {}, ack) => {

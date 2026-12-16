@@ -34,13 +34,19 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [done, setDone] = useState(false);
+  const [closeLeft, setCloseLeft] = useState(null);
+  const [speechDone, setSpeechDone] = useState(true);
   const voiceEnabledRef = useRef(voiceEnabled);
   voiceEnabledRef.current = voiceEnabled;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!spinEvent) return;
     setDone(false);
     setSpinning(false);
+    setCloseLeft(null);
+    setSpeechDone(true);
     setRotation(0);
 
     const n = spinEvent.items.length;
@@ -67,10 +73,18 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
       setDone(true);
       setSpinning(false);
       playPartySfx('cheer');
+      const autoSec = Number(spinEvent.autoCloseSeconds ?? 0);
+      if (autoSec > 0) {
+        setCloseLeft(autoSec);
+      }
       if (voiceEnabledRef.current) {
+        setSpeechDone(false);
         cancelSpeech = speakThai(`ผู้โชคดีคือ ${spinEvent.winner} ค่ะ!`, {
           chime: 'celebrate',
+          onEnd: () => setSpeechDone(true),
         });
+      } else {
+        setSpeechDone(true);
       }
     }, 4600);
 
@@ -82,6 +96,21 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
       cancelSpeech();
     };
   }, [spinEvent]);
+
+  // Countdown auto-close timer (waits for Siri speech to finish before closing)
+  useEffect(() => {
+    if (!done || closeLeft === null) return;
+    if (closeLeft <= 0) {
+      if (speechDone) {
+        onCloseRef.current?.();
+      }
+      return;
+    }
+    const t = setTimeout(() => {
+      setCloseLeft((curr) => (curr !== null ? Math.max(0, curr - 1) : null));
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [done, closeLeft, speechDone]);
 
   if (!spinEvent) return null;
 
@@ -193,7 +222,7 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
               {spinEvent.winner}
             </div>
             <button type="button" className="btn-primary" onClick={onClose}>
-              ปิดวงล้อ
+              {closeLeft !== null && closeLeft > 0 ? `ปิดวงล้อ (${closeLeft})` : 'ปิดวงล้อ'}
             </button>
           </div>
         ) : (
