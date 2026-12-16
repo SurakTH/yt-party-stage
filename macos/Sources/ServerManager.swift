@@ -426,7 +426,55 @@ final class ServerManager: ObservableObject {
         pasteboard.setString(logs.map(\.text).joined(separator: "\n"), forType: .string)
     }
 
+    func resetPartyData() async throws {
+        await stopServerAndWait()
+        try trashOrRemove(dataDir)
+        try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        appendLog("[Controller] ล้างข้อมูลปาร์ตี้เรียบร้อยแล้ว (ย้ายไฟล์เดิมไปไว้ในถังขยะ)")
+    }
+
+    func factoryResetAll() async throws {
+        await stopServerAndWait()
+        try trashOrRemove(dataDir)
+        try trashOrRemove(configFileURL)
+        try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        config = ControllerConfig()
+        selectedNetworkTab = .lan
+        refreshEngineMetadata()
+        appendLog("[Controller] รีเซ็ตข้อมูลและการตั้งค่าทั้งหมดกลับเป็นค่าเริ่มต้นแล้ว (ย้ายไฟล์เดิมไปไว้ในถังขยะ)")
+    }
+
     // MARK: - Private Helpers
+
+    private func stopServerAndWait() async {
+        if process != nil || phase.isRunning || phase.isBusy {
+            stopServer()
+            for _ in 0..<25 {
+                if process == nil { break }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+            if let p = process, p.isRunning {
+                kill(p.processIdentifier, SIGKILL)
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+        }
+        cleanupPipes()
+        healthTask?.cancel()
+        pollTask?.cancel()
+        releaseSleepAssertion()
+        process = nil
+        status = nil
+        phase = .stopped
+    }
+
+    private func trashOrRemove(_ url: URL) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        } catch {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
 
     private func cleanupPipes() {
         stdoutPipe?.fileHandleForReading.readabilityHandler = nil

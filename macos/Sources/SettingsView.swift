@@ -23,6 +23,8 @@ final class SettingsUIState: ObservableObject, Identifiable {
     @Published var portText: String
     @Published var revealApiKey = false
     @Published var validationError: String?
+    @Published var isResetting = false
+    @Published var resetFeedback: String?
 
     init(config: ControllerConfig) {
         self.draft = config
@@ -221,8 +223,78 @@ struct SettingsView: View {
                     manager.copyLogs()
                 }
             }
+
+            Section("รีเซ็ตข้อมูล (ย้ายไฟล์เดิมไปไว้ในถังขยะ)") {
+                Button("ล้างข้อมูลปาร์ตี้ (คิว / ตาราง / รูป / รีเซ็ต PIN เป็น 1234)", role: .destructive) {
+                    confirmResetPartyData()
+                }
+                .disabled(ui.isResetting)
+
+                Button("รีเซ็ตทั้งหมดเป็นค่าเริ่มต้น (Factory Reset)", role: .destructive) {
+                    confirmFactoryReset()
+                }
+                .disabled(ui.isResetting)
+
+                if let resetFeedback = ui.resetFeedback {
+                    Text(resetFeedback)
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private func confirmResetPartyData() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "ยืนยันล้างข้อมูลปาร์ตี้?"
+        alert.informativeText = "ระบบจะหยุดเซิร์ฟเวอร์ (ถ้ากำลังทำงาน) และล้างคิวเพลง ประวัติ ตารางกิจกรรม รูปพื้นหลัง รวมถึงรีเซ็ต Host PIN กลับเป็น 1234\n\nการตั้งค่าแอป Mac และ YouTube API Key จะยังคงอยู่ และไฟล์เดิมจะถูกย้ายไปไว้ในถังขยะ (Trash)"
+        alert.addButton(withTitle: "ล้างข้อมูลปาร์ตี้")
+        let cancelBtn = alert.addButton(withTitle: "ยกเลิก")
+        cancelBtn.keyEquivalent = "\u{1b}"
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        ui.isResetting = true
+        ui.validationError = nil
+        ui.resetFeedback = nil
+        Task { @MainActor in
+            do {
+                try await manager.resetPartyData()
+                ui.resetFeedback = "ล้างข้อมูลปาร์ตี้เรียบร้อยแล้ว (ไฟล์เดิมอยู่ในถังขยะ)"
+            } catch {
+                ui.validationError = "ล้างข้อมูลไม่สำเร็จ: \(error.localizedDescription)"
+            }
+            ui.isResetting = false
+        }
+    }
+
+    private func confirmFactoryReset() {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "ยืนยันรีเซ็ตทั้งหมดเป็นค่าเริ่มต้น?"
+        alert.informativeText = "ระบบจะหยุดเซิร์ฟเวอร์ ล้างข้อมูลปาร์ตี้ทั้งหมด และรีเซ็ตการตั้งค่าแอป Mac (พอร์ต 3456, ล้าง YouTube API Key, กลับไปใช้ Engine ในตัวแอป และล้าง Custom Env Vars)\n\nไฟล์เดิมจะถูกย้ายไปไว้ในถังขยะ (Trash)"
+        alert.addButton(withTitle: "รีเซ็ตทั้งหมด")
+        let cancelBtn = alert.addButton(withTitle: "ยกเลิก")
+        cancelBtn.keyEquivalent = "\u{1b}"
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        ui.isResetting = true
+        ui.validationError = nil
+        ui.resetFeedback = nil
+        Task { @MainActor in
+            do {
+                try await manager.factoryResetAll()
+                ui.draft = manager.config
+                ui.portText = String(manager.config.port)
+                ui.resetFeedback = "รีเซ็ตข้อมูลและตั้งค่าทั้งหมดเรียบร้อยแล้ว (ไฟล์เดิมอยู่ในถังขยะ)"
+            } catch {
+                ui.validationError = "รีเซ็ตทั้งหมดไม่สำเร็จ: \(error.localizedDescription)"
+            }
+            ui.isResetting = false
+        }
     }
 
     private func pickCustomEngineFolder() {
