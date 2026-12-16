@@ -56,6 +56,14 @@ function sanitizeText(val, maxLen = 120) {
   return val.trim().slice(0, maxLen);
 }
 
+function clampNum(val, min, max, decimals = 2) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return null;
+  const clamped = Math.min(max, Math.max(min, num));
+  const factor = 10 ** decimals;
+  return Math.round(clamped * factor) / factor;
+}
+
 function timingSafePinEqual(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string') return false;
   const a = Buffer.from(provided, 'utf8');
@@ -240,6 +248,7 @@ export function createKaraokeServer(options = {}) {
     videoId: '',
     tracks: [],
   };
+  let lastTvVoices = [];
   let seekNonce = 0;
   const reactionCooldownMap = new Map();
   const ALLOWED_EMOJIS = new Set(['🔥', '👏', '❤️', '🎉', '🎤']);
@@ -625,6 +634,7 @@ export function createKaraokeServer(options = {}) {
     socket.emit('state:update', buildPublicState());
     socket.emit('player:progress', lastPlayerProgress);
     socket.emit('player:caption-tracks', lastCaptionTracks);
+    socket.emit('tv:voices-list', lastTvVoices);
 
     socket.on('tv:register', () => {
       tvSocketIds.add(socket.id);
@@ -693,6 +703,30 @@ export function createKaraokeServer(options = {}) {
       io.emit('player:caption-tracks', lastCaptionTracks);
     });
 
+    socket.on('tv:voices', (payload = {}) => {
+      if (!tvSocketIds.has(socket.id)) return;
+      const rawVoices = Array.isArray(payload.voices) ? payload.voices : [];
+      const seen = new Set();
+      const voices = [];
+      for (const v of rawVoices) {
+        if (!v || typeof v !== 'object') continue;
+        const voiceURI = sanitizeText(v.voiceURI, 160);
+        const name = sanitizeText(v.name, 100);
+        const key = voiceURI || name;
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        voices.push({
+          voiceURI: voiceURI || name,
+          name: name || voiceURI,
+          lang: sanitizeText(v.lang, 32) || 'th-TH',
+          localService: Boolean(v.localService),
+        });
+        if (voices.length >= 60) break;
+      }
+      lastTvVoices = voices;
+      io.emit('tv:voices-list', lastTvVoices);
+    });
+
     socket.on('tv:song-ended', (payload = {}) => {
       if (!tvSocketIds.has(socket.id)) return;
       if (
@@ -756,6 +790,21 @@ export function createKaraokeServer(options = {}) {
         at: Date.now(),
       });
       ack?.({ ok: true });
+    });
+
+    socket.on('tv:test-voice', (payload = {}, ack) => {
+      const auth = isHostAuthorized(payload.pin, ip);
+      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
+
+      const message =
+        sanitizeText(payload.message, 220) ||
+        'สวัสดีค่ะ นี่คือเสียงทดสอบสำหรับงานปาร์ตี้คืนนี้ค่ะ';
+      io.emit('event:test-voice', {
+        id: nanoid(8),
+        message,
+        at: Date.now(),
+      });
+      ack?.({ ok: true, tvConnected: tvSocketIds.size > 0 });
     });
 
     socket.on('party:react', (payload = {}, ack) => {
@@ -1596,6 +1645,9 @@ export function createKaraokeServer(options = {}) {
           ...(typeof payload.party.autoDjEnabled === 'boolean'
             ? { autoDjEnabled: payload.party.autoDjEnabled }
             : {}),
+          ...(typeof payload.party.upNextBannerEnabled === 'boolean'
+            ? { upNextBannerEnabled: payload.party.upNextBannerEnabled }
+            : {}),
         };
         if (
           !prevAutoDj &&
@@ -1623,6 +1675,10 @@ export function createKaraokeServer(options = {}) {
         }
       }
       if (payload.voice && typeof payload.voice === 'object') {
+        const rate = clampNum(payload.voice.rate, 0.6, 1.5, 2);
+        const pitch = clampNum(payload.voice.pitch, 0.6, 1.4, 2);
+        const volume = clampNum(payload.voice.volume, 0.1, 1.0, 2);
+        const duckVolume = clampNum(payload.voice.duckVolume, 0, 50, 0);
         s.voice = {
           ...s.voice,
           ...(typeof payload.voice.enabled === 'boolean'
@@ -1636,6 +1692,16 @@ export function createKaraokeServer(options = {}) {
             : {}),
           ...(typeof payload.voice.announceNextSong === 'boolean'
             ? { announceNextSong: payload.voice.announceNextSong }
+            : {}),
+          ...(typeof payload.voice.voiceURI === 'string'
+            ? { voiceURI: sanitizeText(payload.voice.voiceURI, 160) }
+            : {}),
+          ...(rate !== null ? { rate } : {}),
+          ...(pitch !== null ? { pitch } : {}),
+          ...(volume !== null ? { volume } : {}),
+          ...(duckVolume !== null ? { duckVolume } : {}),
+          ...(typeof payload.voice.chimeEnabled === 'boolean'
+            ? { chimeEnabled: payload.voice.chimeEnabled }
             : {}),
         };
       }

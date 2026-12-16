@@ -52,6 +52,7 @@ karaoke/
 │       │   ├── SongSearchBox.jsx          # Search, ?v=&list= safe URL parse, playlist import, Siri note
 │       │   ├── SpinWheelPanel.jsx         # Host wheel builder, timer (0/5/10/20s) & remote close
 │       │   ├── TvSpinWheelOverlay.jsx
+│       │   ├── TvUpNextBanner.jsx         # Toggleable corner Up Next banner (20s before song end)
 │       │   ├── TvWrappedOverlay.jsx
 │       │   └── YouTubeStage.jsx           # Official IFrame API + 2-stage autoplay recovery + captions module
 │       ├── hooks/
@@ -65,12 +66,16 @@ karaoke/
 │       └── styles/
 │           └── theme.css                  # 3-theme design tokens (newyear / neon / birthday)
 ├── tests/
-│   └── api.test.js              # Node native test runner (26 automated tests)
+│   └── api.test.js              # Node native test runner (32 automated tests)
 ├── scripts/
 │   ├── version-bump.mjs         # ซิงก์เลขเวอร์ชัน package.json + client/package.json
 │   └── release-check.mjs        # ตรวจสอบเวอร์ชัน, CHANGELOG และรัน npm test ก่อน tag
 ├── macos/                       # Native SwiftUI macOS Controller App (ไม่ปนกับ Core)
-│   ├── Sources/                 # ContentView, SettingsView, ServerManager, Models, AppDelegate
+│   ├── Package.swift            # SwiftPM package (PartyKaraokeCore / PartyKaraoke / PartyKaraokeTests)
+│   ├── Sources/
+│   │   ├── PartyKaraokeCore/    # Models, UpdateChecker
+│   │   └── PartyKaraokeApp/     # ContentView, SettingsView, ServerManager, AppDelegate
+│   ├── Tests/PartyKaraokeTests/ # XCTest suite (12 tests)
 │   ├── Resources/Info.plist
 │   └── scripts/                 # build-macos.sh + generate-icon.swift
 ├── windows/                     # Native WPF (.NET 8) Windows 11 Controller App (ไม่ปนกับ Core)
@@ -111,9 +116,11 @@ karaoke/
 | `tv:toggle-qr` | TV | สลับเปิด/ปิด QR Code ลอยบนจอ TV |
 | `tv:progress` | TV | รายงาน `{ videoId, currentTime, duration, isLiveStream }` เมื่อวินาทีเปลี่ยน |
 | `tv:caption-tracks` | TV | รายงานแทร็กซับไตเติ้ลจริงของคลิป (`{ videoId, tracks, activeLang }`) ไปให้รีโมต Host |
+| `tv:voices` | TV | รายงานรายชื่อเสียง TTS ภาษาไทยที่มีจริงบนเครื่องจอ TV (`{ voices }`) ไปยังรีโมต Host |
 | `tv:song-ended` | TV | แจ้งเมื่อเพลงจบ (ตรวจ `songId` dedupe + `playbackNonce` กัน replay ซ้ำ) |
 | `tv:song-error` | TV | บันทึก Error Code จาก YouTube IFrame (เช่น 101/150) และนับ 3-Error Auto-Skip Guard |
 | `tv:test-countdown` | Host | สั่งทดสอบนับถอยหลัง 10 วินาทีกลางจอ TV |
+| `tv:test-voice` | Host | สั่งจอ TV ทดสอบพูดเสียงสิริด้วยค่าปรับแต่งปัจจุบัน |
 | `tv:announce` | Host | ส่งข้อความประกาศด่วน (`message`) ขึ้นจอ TV พร้อมหรี่เสียงเพลง + สิริอ่าน |
 | `tv:spin-wheel` | Host | สุ่มผู้โชคดีจาก `items[]` ฝั่ง Server พร้อม `autoCloseSeconds` (`0\|5\|10\|20`) |
 | `tv:close-spin-wheel` | Host | สั่งปิดหน้าต่างผลวงล้อสุ่มบนจอ TV จากมือถือทันที |
@@ -146,9 +153,11 @@ karaoke/
 | `schedule:transition` | แจ้งเมื่อเปลี่ยนช่วงกิจกรรมจริง เพื่อแสดงหน้าต้อนรับ/ป๊อปอัป + เสียงสิริ |
 | `player:progress` | ส่ง `{ videoId, currentTime, duration, isLiveStream }` ไปยังหน้าควบคุม (ไม่แตะ `state:update`) |
 | `player:caption-tracks` | ส่ง `{ videoId, tracks, activeLang }` ไปอัปเดตปุ่ม Floating `CC` บนรีโมต Host |
+| `tv:voices-list` | ส่งรายชื่อเสียง TTS ภาษาไทยของจอ TV ไปยังหน้าตั้งค่า Host |
 | `player:seek` | ส่งคำสั่ง `{ nonce, type: 'relative' \| 'absolute' \| 'live', value, videoId }` ไปยัง `YouTubeStage` โดยไม่รีโหลดคลิป |
 | `tv:error-notice` | แจ้งเตือนเมื่อเกิด Error จาก YouTube IFrame (รวมถึงสถานะ 3-Error Auto-Skip Guard) |
 | `event:test-countdown` | สั่งจอ TV เริ่มการทดสอบนับถอยหลัง 10 วินาที |
+| `event:test-voice` | สั่งจอ TV ทดสอบอ่านข้อความด้วยค่าเสียงสิริปัจจุบัน |
 | `event:announce` | ส่งข้อความประกาศด่วนจาก Host (`{ id, message, at }`) ไปยังจอ TV |
 | `event:reaction` | ส่งอีโมจิเชียร์และ/หรือเสียงเอฟเฟกต์ไปยังจอ TV |
 | `event:spin-wheel` | ส่งผลสุ่มวงล้อ (`title`, `items`, `winnerIndex`, `winner`, `autoCloseSeconds`) ไปหมุนบนจอ TV |

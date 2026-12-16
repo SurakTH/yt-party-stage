@@ -9,7 +9,7 @@
 ![Express](https://img.shields.io/badge/Express-5-000000?style=for-the-badge&logo=express&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Realtime-010101?style=for-the-badge&logo=socketdotio&logoColor=white)
 ![Local-First](https://img.shields.io/badge/Network-LAN%20%2B%20Tailscale-F6D27E?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Tests-26%20Passed-34D399?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Tests-32%20Passed-34D399?style=for-the-badge)
 
 <br/>
 
@@ -72,8 +72,9 @@
 - **🎵 เล่นได้ทุกอย่างบน YouTube (ไม่ล็อกแค่คาราโอเกะ):** ค้นหาเพลงปกติ, MV, คลิปยาว, ไลฟ์สด หรือสลับปุ่ม `+ คาราโอเกะ` รวมถึงวางลิงก์ `youtube.com` / `youtu.be` หรือข้อความที่แชร์จากแอป YouTube/LINE บนมือถือ (**รองรับทั้ง iPhone Safari และ Android Chrome**)
 - **📱 สแกน QR Code จากมือถือ ไม่ต้องพิมพ์บน Mac:** หน้าจอ TV (`/tv`) มีการ์ด QR Code ใหญ่พร้อมลิงก์เชื่อมต่อทั้ง Wi-Fi ในบ้าน (LAN) และ Tailscale (4G/5G ส่วนตัว) และมีแถบเมนูบนขวา (`คิว & เลือกเพลง` • `ตารางกิจกรรม` • `ตั้งค่า & สิริ` • `QR` • `เต็มจอ`)
 - **💬 ปุ่มซับไตเติ้ล (`CC`) แบบ Floating Popover:** เลือกเปิด/ปิดหรือสลับภาษาซับไตเติ้ลจากแทร็กจริงของคลิป (เช่น `ปิด / TH / EN / JA / KO`) ได้จากทั้งรีโมตมือถือ Host และบนจอ TV ผ่าน Official YouTube IFrame API โดย**ไม่รีโหลดคลิปและไม่เพิ่มความเสี่ยงถูกบล็อก**
-- **🗣️ ป๊อปอัปใหญ่กลางจอ + เสียงสิริไทย + หรี่เสียงอัตโนมัติ (25%):**
+- **🗣️ ป๊อปอัปใหญ่กลางจอ + เสียงสิริไทย + Siri Voice Studio (หรี่เสียงเพลงอัตโนมัติ 0%–50%):**
   - แสดงปกเพลง ชื่อเพลง ชื่อคนขอ (ถ้าไม่ใส่จะขึ้น `ไม่ระบุตัวตน`) และข้อความฝากสิริพูด พร้อมดรอปแสงวิดีโอด้านหลัง (`Dark Overlay / Dimmer`)
+  - Host สามารถเลือกเสียงจริงของจอ TV (เช่น `Kanya`, `Premwadee`, `Niwat`), ปรับความเร็ว, โทนเสียง, ความดัง, ระดับหรี่เพลง, กระดิ่งนำ, และกด **`ลองฟังบนจอ TV`** จากมือถือได้ทันที (มีป้าย **"เพลงถัดไป"** แจ้งเตือนก่อนจบเพลง 20 วิ เปิด/ปิดได้)
   - ป๊อปอัปค้างรอจนสิริพูดจบแล้วค่อยคืนเสียง 100% รองรับทั้งช่วง **คาราโอเกะ** และ **ไลฟ์สด/คลิปพิเศษ** (โหมดไลฟ์สดจะไม่โชว์บรรทัด "ขอโดยใคร")
   - **ระบบเสียงสิริเสถียรบน macOS/Chrome:** คัดเลือกเสียงในเครื่อง (`localService`) เป็นอันดับแรก, มี 4s Chrome keep-alive `resume()`, Watchdog กัน TTS ค้าง `1.8 วินาที`, แบ่งอ่านข้อความยาวไม่ตัดข้าม, และป้องกันเสียงชนกันระหว่างนับถอยหลังกับป๊อปอัป
 - **🔊 Smart Audio & SFX Engine + ป้ายปลดล็อกเสียงบน TV:**
@@ -129,7 +130,8 @@
 ```bash
 npm run setup          # ติดตั้ง dependencies ทั้ง server + client และ build หน้าเว็บ
 npm start              # เริ่มเซิร์ฟเวอร์บน http://localhost:3456
-npm test               # รัน Automated Tests ทั้งหมด (26 tests)
+npm test               # รัน Automated Tests ทั้งหมด (32 tests)
+npm run test:mac       # รัน Swift Unit Tests ฝั่ง macOS (12 tests)
 npm run build          # Build หน้าเว็บ Production (client/dist)
 npm run build:mac      # สร้าง Party Karaoke.app + DMG (เฉพาะ macOS Apple Silicon)
 npm run build:mac:engine # อัปเดตเฉพาะ Engine ข้างใน .app เดิมอย่างรวดเร็ว

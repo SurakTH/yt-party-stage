@@ -77,6 +77,8 @@ export function RemotePage({ defaultTab = 'search' }) {
     loadPreset,
     updateSettings,
     triggerTestCountdown,
+    tvVoices,
+    triggerTestVoice,
     playerProgress,
     captionTracks,
     sendAnnouncement,
@@ -1120,6 +1122,8 @@ export function RemotePage({ defaultTab = 'search' }) {
                 updateSettings={updateSettings}
                 verifyPin={verifyPin}
                 triggerTestCountdown={triggerTestCountdown}
+                tvVoices={tvVoices}
+                triggerTestVoice={triggerTestVoice}
               />
             )}
           </div>

@@ -1126,3 +1126,115 @@ test('Controller contract: /api/controller/status, KARAOKE_DATA_DIR/DATA_FILE_PA
     fs.rmSync(tempDir2, { recursive: true, force: true });
   }
 });
+
+test('Siri Voice Studio & Up Next Banner: clamps voice settings, syncs tv:voices, and gates tv:test-voice', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-voice-studio-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: false,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const tv = createClient(baseUrl, { transports: ['websocket'] });
+  const host = createClient(baseUrl, { transports: ['websocket'] });
+  const guest = createClient(baseUrl, { transports: ['websocket'] });
+
+  const onceEvent = (socket, event, predicate = () => true) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timeout waiting for ${event}`)), 3000);
+      const handler = (data) => {
+        if (predicate(data)) {
+          clearTimeout(timer);
+          socket.off(event, handler);
+          resolve(data);
+        }
+      };
+      socket.on(event, handler);
+    });
+
+  try {
+    await Promise.all([
+      new Promise((r) => tv.on('connect', r)),
+      new Promise((r) => host.on('connect', r)),
+      new Promise((r) => guest.on('connect', r)),
+    ]);
+
+    const regState = onceEvent(tv, 'state:update', (s) => s?.playerState?.tvConnected === true);
+    tv.emit('tv:register');
+    await regState;
+
+    // 1. TV reports available voices -> Server broadcasts tv:voices-list
+    const voicesListPromise = onceEvent(
+      host,
+      'tv:voices-list',
+      (list) => Array.isArray(list) && list.length === 2
+    );
+    tv.emit('tv:voices', {
+      voices: [
+        { voiceURI: 'th-kanya', name: 'Kanya', lang: 'th-TH', localService: true },
+        { voiceURI: 'th-kanya', name: 'Kanya Dup', lang: 'th-TH', localService: true },
+        { voiceURI: 'th-niwat', name: 'Niwat', lang: 'th-TH', localService: false },
+      ],
+    });
+    const syncedVoices = await voicesListPromise;
+    assert.equal(syncedVoices.length, 2);
+    assert.equal(syncedVoices[0].voiceURI, 'th-kanya');
+    assert.equal(syncedVoices[1].voiceURI, 'th-niwat');
+
+    // 2. Host updates clamped voice settings & upNextBannerEnabled
+    const updateRes = await emitWithAck(host, 'settings:update', {
+      pin: '1234',
+      voice: {
+        voiceURI: 'th-niwat',
+        rate: 5.0,
+        pitch: 0.2,
+        volume: 0.85,
+        duckVolume: 90,
+        chimeEnabled: false,
+      },
+      party: {
+        upNextBannerEnabled: false,
+      },
+    });
+    assert.equal(updateRes.ok, true);
+
+    const stateResp = await fetch(`${baseUrl}/api/state`);
+    const st = await stateResp.json();
+    assert.equal(st.settings.voice.voiceURI, 'th-niwat');
+    assert.equal(st.settings.voice.rate, 1.5);
+    assert.equal(st.settings.voice.pitch, 0.6);
+    assert.equal(st.settings.voice.volume, 0.85);
+    assert.equal(st.settings.voice.duckVolume, 50);
+    assert.equal(st.settings.voice.chimeEnabled, false);
+    assert.equal(st.settings.party.upNextBannerEnabled, false);
+
+    // 3. Guest cannot trigger tv:test-voice; Host can trigger tv:test-voice
+    const guestTestRes = await emitWithAck(guest, 'tv:test-voice', {
+      pin: '0000',
+      message: 'hack',
+    });
+    assert.equal(guestTestRes.ok, false);
+
+    const tvVoicePromise = onceEvent(tv, 'event:test-voice');
+    const hostTestRes = await emitWithAck(host, 'tv:test-voice', {
+      pin: '1234',
+      message: 'ทดสอบเสียงบนทีวี',
+    });
+    assert.equal(hostTestRes.ok, true);
+    assert.equal(hostTestRes.tvConnected, true);
+
+    const tvEv = await tvVoicePromise;
+    assert.equal(tvEv.message, 'ทดสอบเสียงบนทีวี');
+  } finally {
+    tv.disconnect();
+    host.disconnect();
+    guest.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

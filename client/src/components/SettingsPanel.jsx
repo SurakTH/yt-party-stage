@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   Check,
@@ -9,6 +9,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Tv,
   Upload,
   Volume2,
   Wifi,
@@ -16,7 +17,11 @@ import {
 import { QrCodeBox } from './QrCodeBox.jsx';
 import { unlockAudioEngine } from '../utils/audioEngine.js';
 import { playPartySfx } from '../utils/partySfx.js';
-import { speakThai } from '../utils/siriVoice.js';
+import {
+  DEFAULT_VOICE_SETTINGS,
+  normalizeVoiceSettings,
+  speakThai,
+} from '../utils/siriVoice.js';
 
 const THEMES = [
   { id: 'newyear', label: '🎆 ปีใหม่ทอง' },
@@ -31,6 +36,8 @@ export function SettingsPanel({
   updateSettings,
   verifyPin,
   triggerTestCountdown,
+  tvVoices = [],
+  triggerTestVoice,
 }) {
   const [roomTitle, setRoomTitle] = useState(state?.settings?.roomTitle || '');
   const [customHost, setCustomHost] = useState(state?.settings?.customHost || '');
@@ -50,17 +57,87 @@ export function SettingsPanel({
     }
   }, [state?.settings?.customHost]);
 
-  const voice = state?.settings?.voice || {
+  const voice = {
     enabled: true,
     announceWarnings: true,
     announceCountdown10: true,
+    ...normalizeVoiceSettings(state?.settings?.voice || {}),
+    ...(state?.settings?.voice || {}),
   };
+  const [voiceDraft, setVoiceDraft] = useState(() => normalizeVoiceSettings(voice));
+  const voiceDraftRef = useRef(voiceDraft);
+  voiceDraftRef.current = voiceDraft;
+  const draggingSliderRef = useRef(false);
+  const dirtySliderRef = useRef(false);
+  const sliderCommitTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (!draggingSliderRef.current && !dirtySliderRef.current) {
+      const normalized = normalizeVoiceSettings(state?.settings?.voice || {});
+      voiceDraftRef.current = normalized;
+      setVoiceDraft(normalized);
+    }
+  }, [
+    state?.settings?.voice?.voiceURI,
+    state?.settings?.voice?.rate,
+    state?.settings?.voice?.pitch,
+    state?.settings?.voice?.volume,
+    state?.settings?.voice?.duckVolume,
+    state?.settings?.voice?.chimeEnabled,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (sliderCommitTimerRef.current) {
+        clearTimeout(sliderCommitTimerRef.current);
+      }
+    };
+  }, []);
+
+  const commitVoicePatch = (patch) => {
+    if (sliderCommitTimerRef.current) {
+      clearTimeout(sliderCommitTimerRef.current);
+      sliderCommitTimerRef.current = null;
+    }
+    dirtySliderRef.current = false;
+    return updateSettings({
+      voice: {
+        ...voice,
+        ...patch,
+      },
+    });
+  };
+
+  const handleSliderChange = (key, rawVal) => {
+    const next = normalizeVoiceSettings({ ...voiceDraftRef.current, [key]: rawVal });
+    voiceDraftRef.current = next;
+    dirtySliderRef.current = true;
+    setVoiceDraft(next);
+    if (sliderCommitTimerRef.current) {
+      clearTimeout(sliderCommitTimerRef.current);
+    }
+    sliderCommitTimerRef.current = setTimeout(() => {
+      sliderCommitTimerRef.current = null;
+      if (!draggingSliderRef.current && dirtySliderRef.current) {
+        commitVoicePatch({ [key]: voiceDraftRef.current[key] });
+      }
+    }, 350);
+  };
+
+  const handleSliderRelease = (key) => {
+    draggingSliderRef.current = false;
+    if (dirtySliderRef.current || sliderCommitTimerRef.current) {
+      commitVoicePatch({ [key]: voiceDraftRef.current[key] });
+    }
+  };
+
   const party = state?.settings?.party || {
     reactionsEnabled: true,
     soundboardEnabled: true,
     reactionCooldownEnabled: true,
     photosEnabled: true,
     autoDjEnabled: false,
+    upNextBannerEnabled: true,
   };
   const currentTheme = state?.settings?.theme || 'newyear';
   const joinUrl = state?.network?.activeUrl || window.location.origin;
@@ -254,19 +331,172 @@ export function SettingsPanel({
             />
           </div>
 
+          <div className="voice-studio-box" style={{ opacity: voice.enabled ? 1 : 0.5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--champagne-bright)' }}>
+                ปรับแต่งเสียงสิริ (ซิงก์ไปจอ TV)
+              </span>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.78rem' }}
+                onClick={() => {
+                  setVoiceDraft({ ...DEFAULT_VOICE_SETTINGS });
+                  commitVoicePatch(DEFAULT_VOICE_SETTINGS);
+                  showToast?.('รีเซ็ตค่าเสียงสิริเดิมแล้ว');
+                }}
+              >
+                <RotateCcw size={13} />
+                รีเซ็ตค่าเสียง
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <label style={{ fontSize: '0.78rem', color: 'var(--text-mist)' }}>
+                เลือกเสียงบนจอ TV
+              </label>
+              <select
+                className="field-input"
+                value={voiceDraft.voiceURI}
+                onChange={(e) => {
+                  const nextUri = e.target.value;
+                  setVoiceDraft((prev) => ({ ...prev, voiceURI: nextUri }));
+                  commitVoicePatch({ voiceURI: nextUri });
+                }}
+                style={{ minHeight: 40 }}
+              >
+                <option value="">อัตโนมัติ (แนะนำ • เลือกเสียงไทยที่ดีที่สุด)</option>
+                {tvVoices.map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name} ({v.localService ? 'ในเครื่อง' : 'ออนไลน์'})
+                  </option>
+                ))}
+                {voiceDraft.voiceURI &&
+                  !tvVoices.some((v) => v.voiceURI === voiceDraft.voiceURI) && (
+                    <option value={voiceDraft.voiceURI}>
+                      {voiceDraft.voiceURI} (ค่าที่บันทึกไว้)
+                    </option>
+                  )}
+              </select>
+              {tvVoices.length === 0 && (
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-mist)' }}>
+                  เปิดหน้าจอ /tv ค้างไว้เพื่อดึงรายชื่อเสียงจริงของเครื่องทีวี
+                </div>
+              )}
+              {tvVoices.length === 1 && (
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-mist)' }}>
+                  💡 เครื่องทีวีมีเสียงไทย 1 เสียง — โหลดเสียงเพิ่มได้ฟรีใน System Settings (Mac) / ตั้งค่าเสียง (Windows) หรือเปิด /tv ด้วย Edge/Chrome
+                </div>
+              )}
+            </div>
+
+            <VoiceSliderRow
+              label="ความเร็วพูด"
+              valueText={`${voiceDraft.rate.toFixed(2)}x`}
+              min={0.6}
+              max={1.5}
+              step={0.02}
+              value={voiceDraft.rate}
+              onStart={() => {
+                draggingSliderRef.current = true;
+              }}
+              onChange={(val) => handleSliderChange('rate', val)}
+              onCommit={() => handleSliderRelease('rate')}
+            />
+
+            <VoiceSliderRow
+              label="โทนเสียง (Pitch)"
+              valueText={voiceDraft.pitch.toFixed(2)}
+              min={0.6}
+              max={1.4}
+              step={0.02}
+              value={voiceDraft.pitch}
+              onStart={() => {
+                draggingSliderRef.current = true;
+              }}
+              onChange={(val) => handleSliderChange('pitch', val)}
+              onCommit={() => handleSliderRelease('pitch')}
+            />
+
+            <VoiceSliderRow
+              label="ความดังเสียงสิริ"
+              valueText={`${Math.round(voiceDraft.volume * 100)}%`}
+              min={0.1}
+              max={1.0}
+              step={0.05}
+              value={voiceDraft.volume}
+              onStart={() => {
+                draggingSliderRef.current = true;
+              }}
+              onChange={(val) => handleSliderChange('volume', val)}
+              onCommit={() => handleSliderRelease('volume')}
+            />
+
+            <VoiceSliderRow
+              label="ระดับเพลงขณะสิริพูด"
+              valueText={`${Math.round(voiceDraft.duckVolume)}%`}
+              min={0}
+              max={50}
+              step={5}
+              value={voiceDraft.duckVolume}
+              onStart={() => {
+                draggingSliderRef.current = true;
+              }}
+              onChange={(val) => handleSliderChange('duckVolume', val)}
+              onCommit={() => handleSliderRelease('duckVolume')}
+            />
+
+            <div style={{ fontSize: '0.73rem', color: 'var(--text-mist)' }}>
+              หมายเหตุ: เสียงออนไลน์บางตัวอาจไม่เปลี่ยนโทนเสียง (Pitch)
+            </div>
+
+            <SettingToggleRow
+              label="เสียงกระดิ่งนำก่อนสิริพูด"
+              checked={voiceDraft.chimeEnabled !== false}
+              onToggle={() => {
+                const nextVal = !(voiceDraft.chimeEnabled !== false);
+                setVoiceDraft((prev) => ({ ...prev, chimeEnabled: nextVal }));
+                commitVoicePatch({ chimeEnabled: nextVal });
+              }}
+            />
+          </div>
+
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
+            {triggerTestVoice && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={async () => {
+                  if (dirtySliderRef.current || sliderCommitTimerRef.current) {
+                    await commitVoicePatch(voiceDraftRef.current);
+                  }
+                  const res = await triggerTestVoice();
+                  if (res?.ok) {
+                    showToast?.(
+                      res.tvConnected
+                        ? 'ส่งเสียงทดสอบไปที่จอ TV แล้ว'
+                        : 'ส่งคำสั่งแล้ว (กรุณาเปิดหน้าจอ /tv เพื่อฟัง)'
+                    );
+                  }
+                }}
+              >
+                <Tv size={16} />
+                ลองฟังบนจอ TV
+              </button>
+            )}
             <button
               type="button"
               className="btn-secondary"
               onClick={async () => {
                 await unlockAudioEngine();
                 speakThai('สวัสดีปีใหม่ 2027 ค่ะ อีกสักครู่จะเข้าสู่ช่วงเคาน์ดาวน์ดูพลุแล้วนะคะ', {
-                  chime: 'notice',
+                  ...voiceDraft,
+                  chime: voiceDraft.chimeEnabled ? 'notice' : null,
                 });
               }}
             >
               <BellRing size={16} color="var(--champagne)" />
-              ลองฟังเสียงสิริ (เครื่องนี้)
+              ลองฟังเครื่องนี้
             </button>
             <button
               type="button"
@@ -282,10 +512,10 @@ export function SettingsPanel({
             {triggerTestCountdown && (
               <button
                 type="button"
-                className="btn-primary"
+                className="btn-secondary"
                 onClick={() => triggerTestCountdown('เคาน์ดาวน์ดูพลุ 2027')}
               >
-                <Sparkles size={16} />
+                <Sparkles size={16} color="var(--champagne)" />
                 ทดสอบนับถอยหลัง 10 วิ
               </button>
             )}
@@ -327,6 +557,11 @@ export function SettingsPanel({
             label="เปิดโหมด Auto-DJ (สุ่มเล่นจากประวัติเมื่อคิวว่าง)"
             checked={Boolean(party.autoDjEnabled)}
             onToggle={() => toggleParty('autoDjEnabled')}
+          />
+          <SettingToggleRow
+            label='แสดงป้าย "เพลงถัดไป" มุมจอก่อนจบเพลง 20 วิ'
+            checked={party.upNextBannerEnabled !== false}
+            onToggle={() => toggleParty('upNextBannerEnabled')}
           />
         </div>
       </details>
@@ -476,6 +711,44 @@ export function SettingsPanel({
           </div>
         </div>
       </details>
+    </div>
+  );
+}
+
+function VoiceSliderRow({
+  label,
+  valueText,
+  min,
+  max,
+  step,
+  value,
+  onStart,
+  onChange,
+  onCommit,
+}) {
+  return (
+    <div className="voice-slider-row">
+      <div className="voice-slider-head">
+        <span>{label}</span>
+        <span className="tabular" style={{ color: 'var(--champagne-bright)', fontWeight: 600 }}>
+          {valueText}
+        </span>
+      </div>
+      <input
+        type="range"
+        className="voice-slider"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onPointerDown={onStart}
+        onTouchStart={onStart}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onPointerUp={onCommit}
+        onTouchEnd={onCommit}
+        onKeyUp={onCommit}
+        onBlur={onCommit}
+      />
     </div>
   );
 }

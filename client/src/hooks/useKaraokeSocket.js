@@ -27,6 +27,8 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   });
   const [seekCommand, setSeekCommand] = useState(null);
   const [captionTracks, setCaptionTracks] = useState({ videoId: '', tracks: [] });
+  const [tvVoices, setTvVoices] = useState([]);
+  const [testVoiceEvent, setTestVoiceEvent] = useState(null);
   const [announceEvent, setAnnounceEvent] = useState(null);
   const [reactionEvent, setReactionEvent] = useState(null);
   const [spinWheelEvent, setSpinWheelEvent] = useState(null);
@@ -125,6 +127,18 @@ export function useKaraokeSocket({ isTv = false } = {}) {
           videoId: data.videoId || '',
           tracks: Array.isArray(data.tracks) ? data.tracks : [],
         });
+      }
+    });
+
+    socket.on('tv:voices-list', (list) => {
+      if (Array.isArray(list)) {
+        setTvVoices(list);
+      }
+    });
+
+    socket.on('event:test-voice', (ev) => {
+      if (ev && typeof ev === 'object') {
+        setTestVoiceEvent(ev);
       }
     });
 
@@ -376,6 +390,19 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     socketRef.current?.emit('tv:caption-tracks', { videoId, tracks });
   }, []);
 
+  const emitTvVoices = useCallback((voices) => {
+    socketRef.current?.emit('tv:voices', { voices });
+  }, []);
+
+  const triggerTestVoice = useCallback(
+    (message = '') => emitAck('tv:test-voice', { message, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const clearTestVoiceEvent = useCallback(() => {
+    setTestVoiceEvent(null);
+  }, []);
+
   const clearTestCountdownEvent = useCallback(() => {
     setTestCountdownEvent(null);
   }, []);
@@ -506,6 +533,11 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     emitTvToggleQr,
     emitTvProgress,
     emitTvCaptionTracks,
+    emitTvVoices,
+    tvVoices,
+    testVoiceEvent,
+    triggerTestVoice,
+    clearTestVoiceEvent,
     playerProgress,
     captionTracks,
     seekCommand,

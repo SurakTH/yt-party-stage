@@ -39,13 +39,20 @@ import { SettingsPanel } from '../components/SettingsPanel.jsx';
 import { SongSearchBox } from '../components/SongSearchBox.jsx';
 import { SpinWheelPanel } from '../components/SpinWheelPanel.jsx';
 import { TvSpinWheelOverlay } from '../components/TvSpinWheelOverlay.jsx';
+import { TvUpNextBanner } from '../components/TvUpNextBanner.jsx';
 import { TvWrappedOverlay } from '../components/TvWrappedOverlay.jsx';
 import { YouTubeStage } from '../components/YouTubeStage.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
 import { getTargetCountdownSeconds, isSlotPassedInPartyDay } from '../utils/partyTime.js';
 import { isAudioUnlocked, unlockAudioEngine } from '../utils/audioEngine.js';
 import { playPartySfx } from '../utils/partySfx.js';
-import { playChime, speakCountdownDigit, speakThai } from '../utils/siriVoice.js';
+import {
+  normalizeVoiceSettings,
+  playChime,
+  speakCountdownDigit,
+  speakThai,
+  subscribeVoicesChanged,
+} from '../utils/siriVoice.js';
 
 function formatTimer(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return '';
@@ -91,6 +98,11 @@ export function TvPage() {
     emitTvToggleQr,
     emitTvProgress,
     emitTvCaptionTracks,
+    emitTvVoices,
+    tvVoices,
+    testVoiceEvent,
+    triggerTestVoice,
+    clearTestVoiceEvent,
     playerProgress,
     captionTracks,
     seekCommand,
@@ -144,6 +156,8 @@ export function TvPage() {
   const popupCleanupRef = useRef(null);
   const welcomeCleanupRef = useRef(null);
   const announceCleanupRef = useRef(null);
+  const testVoiceCleanupRef = useRef(null);
+  const siriTokenRef = useRef(0);
   const photoTimerRef = useRef(null);
   const reactionTimersRef = useRef(new Set());
   const consecutiveErrorsRef = useRef(0);
@@ -173,6 +187,7 @@ export function TvPage() {
     announceCountdown10: true,
     announceNextSong: false,
   };
+  const voiceOpts = normalizeVoiceSettings(voiceCfg);
 
   latestRef.current = {
     voiceCfg,
@@ -196,6 +211,22 @@ export function TvPage() {
     };
   }, [audioUnlocked]);
 
+  const createSiriCallbacks = (onEndExtra) => {
+    const token = ++siriTokenRef.current;
+    return {
+      onStart: () => {
+        if (siriTokenRef.current === token) setSiriDucking(true);
+      },
+      onEnd: () => {
+        if (siriTokenRef.current === token) setSiriDucking(false);
+        onEndExtra?.();
+      },
+      onCancel: () => {
+        if (siriTokenRef.current === token) setSiriDucking(false);
+      },
+    };
+  };
+
   // Cleanup timers/speech ONLY on TvPage unmount
   useEffect(() => {
     const rTimers = reactionTimersRef.current;
@@ -203,6 +234,7 @@ export function TvPage() {
       popupCleanupRef.current?.();
       welcomeCleanupRef.current?.();
       announceCleanupRef.current?.();
+      testVoiceCleanupRef.current?.();
       if (photoTimerRef.current) clearTimeout(photoTimerRef.current);
       if (volumeCommitTimerRef.current) clearTimeout(volumeCommitTimerRef.current);
       for (const t of rTimers) clearTimeout(t);
@@ -210,7 +242,32 @@ export function TvPage() {
     };
   }, []);
 
-  // Handle Host Megaphone Announcement (Dims video + 25% duck + Siri reads message)
+  // Report available Thai TTS voices on this TV device to the Server (for Host Remote dropdown)
+  useEffect(() => {
+    if (!connected) return undefined;
+    return subscribeVoicesChanged((voices) => {
+      emitTvVoices(voices);
+    });
+  }, [connected, emitTvVoices]);
+
+  // Handle Host Test Voice triggered from Settings (speaks on TV with current settings)
+  useEffect(() => {
+    if (!testVoiceEvent) return;
+    const msg = testVoiceEvent.message;
+    clearTestVoiceEvent();
+    if (!msg) return;
+    testVoiceCleanupRef.current?.();
+    testVoiceCleanupRef.current = null;
+    const { voiceCfg: vCfg } = latestRef.current;
+    const opts = normalizeVoiceSettings(vCfg);
+    testVoiceCleanupRef.current = speakThai(msg, {
+      ...opts,
+      chime: opts.chimeEnabled ? 'notice' : null,
+      ...createSiriCallbacks(),
+    });
+  }, [testVoiceEvent, clearTestVoiceEvent]);
+
+  // Handle Host Megaphone Announcement (Dims video + duckVolume + Siri reads message)
   useEffect(() => {
     if (!announceEvent) return;
     const msg = announceEvent.message;
@@ -226,21 +283,21 @@ export function TvPage() {
     let closeTimer = null;
     let cancelSpeech = () => {};
     const { voiceCfg: vCfg } = latestRef.current;
+    const opts = normalizeVoiceSettings(vCfg);
 
     if (vCfg.enabled) {
       const startedAt = Date.now();
       cancelSpeech = speakThai(`ประกาศจากผู้จัดงาน, ${msg}`, {
-        chime: 'notice',
-        onStart: () => setSiriDucking(true),
-        onEnd: () => {
-          setSiriDucking(false);
+        ...opts,
+        chime: opts.chimeEnabled ? 'notice' : null,
+        ...createSiriCallbacks(() => {
           const elapsed = Date.now() - startedAt;
           const waitMs = Math.max(900, 2800 - elapsed);
           closeTimer = setTimeout(() => {
             setAnnouncePopup(null);
             setAnnounceDucking(false);
           }, waitMs);
-        },
+        }),
       });
     } else {
       closeTimer = setTimeout(() => {
@@ -395,6 +452,7 @@ export function TvPage() {
       let closeTimer = null;
       let cancelSpeech = () => {};
       const { voiceCfg: vCfg } = latestRef.current;
+      const opts = normalizeVoiceSettings(vCfg);
 
       if (vCfg.enabled) {
         const speechText = `เข้าสู่ช่วง ${activeSlot.title} แล้วค่ะ${
@@ -402,17 +460,16 @@ export function TvPage() {
         }`;
         const startedAt = Date.now();
         cancelSpeech = speakThai(speechText, {
-          chime: 'celebrate',
-          onStart: () => setSiriDucking(true),
-          onEnd: () => {
-            setSiriDucking(false);
+          ...opts,
+          chime: opts.chimeEnabled ? 'celebrate' : null,
+          ...createSiriCallbacks(() => {
             const elapsed = Date.now() - startedAt;
             const waitMs = Math.max(800, 2600 - elapsed);
             closeTimer = setTimeout(() => {
               setSongPopup(null);
               setPopupDucking(false);
             }, waitMs);
-          },
+          }),
         });
       } else {
         closeTimer = setTimeout(() => {
@@ -489,18 +546,18 @@ export function TvPage() {
         customMsg ? ` ฝากข้อความว่า ${customMsg}` : ''
       }`;
       const startedAt = Date.now();
+      const opts = normalizeVoiceSettings(vCfg);
       cancelSpeech = speakThai(speechText, {
-        chime: 'notice',
-        onStart: () => setSiriDucking(true),
-        onEnd: () => {
-          setSiriDucking(false);
+        ...opts,
+        chime: opts.chimeEnabled ? 'notice' : null,
+        ...createSiriCallbacks(() => {
           const elapsed = Date.now() - startedAt;
           const waitMs = Math.max(800, 2600 - elapsed);
           closeTimer = setTimeout(() => {
             setSongPopup(null);
             setPopupDucking(false);
           }, waitMs);
-        },
+        }),
       });
     } else {
       closeTimer = setTimeout(() => {
@@ -573,10 +630,11 @@ export function TvPage() {
       if (lastSpokenWarningRef.current !== warnKey) {
         lastSpokenWarningRef.current = warnKey;
         const minsText = level === '5min' ? '5 นาที' : '1 นาที';
+        const opts = normalizeVoiceSettings(vCfg);
         speakThai(`อีก ${minsText} จะเข้าสู่ ${targetTitle} ค่ะ`, {
-          chime: 'notice',
-          onStart: () => setSiriDucking(true),
-          onEnd: () => setSiriDucking(false),
+          ...opts,
+          chime: opts.chimeEnabled ? 'notice' : null,
+          ...createSiriCallbacks(),
         });
       }
     } else if (!level) {
@@ -597,8 +655,8 @@ export function TvPage() {
     lastSpokenDigitRef.current = countdownRemaining;
 
     speakCountdownDigit(countdownRemaining, {
-      onStart: () => setSiriDucking(true),
-      onEnd: () => setSiriDucking(false),
+      ...normalizeVoiceSettings(vCfg),
+      ...createSiriCallbacks(),
     });
   }, [
     isRealCountdown10,
@@ -631,8 +689,8 @@ export function TvPage() {
     const { voiceCfg: vCfg } = latestRef.current;
     if (vCfg.enabled && vCfg.announceCountdown10) {
       speakCountdownDigit(testCountdown.seconds, {
-        onStart: () => setSiriDucking(true),
-        onEnd: () => setSiriDucking(false),
+        ...normalizeVoiceSettings(vCfg),
+        ...createSiriCallbacks(),
       });
     }
 
@@ -685,18 +743,18 @@ export function TvPage() {
         welcomeSplash.siriMessage ? ` ${welcomeSplash.siriMessage}` : ''
       }`;
       const startedAt = Date.now();
+      const opts = normalizeVoiceSettings(vCfg);
       cancelSpeech = speakThai(text, {
-        chime: 'celebrate',
-        onStart: () => setSiriDucking(true),
-        onEnd: () => {
-          setSiriDucking(false);
+        ...opts,
+        chime: opts.chimeEnabled ? 'celebrate' : null,
+        ...createSiriCallbacks(() => {
           const elapsed = Date.now() - startedAt;
           const waitMs = Math.max(800, 2600 - elapsed);
           closeTimer = setTimeout(() => {
             setWelcomeSplash(null);
             setActivityPausedForSiri(false);
           }, waitMs);
-        },
+        }),
       });
     } else {
       closeTimer = setTimeout(() => {
@@ -1305,6 +1363,8 @@ export function TvPage() {
                 updateSettings={updateSettings}
                 verifyPin={verifyPin}
                 triggerTestCountdown={triggerTestCountdown}
+                tvVoices={tvVoices}
+                triggerTestVoice={triggerTestVoice}
               />
             )}
           </div>
@@ -1433,6 +1493,7 @@ export function TvPage() {
               isPlaying={state.playerState.isPlaying}
               volume={state.playerState.volume}
               ducked={siriDucking || popupDucking || announceDucking || Boolean(activeSpin)}
+              duckVolume={voiceOpts.duckVolume}
               playbackNonce={state.playerState.playbackNonce}
               isLive={true}
               captionsEnabled={captionsEnabled}
@@ -1551,6 +1612,7 @@ export function TvPage() {
             isPlaying={state.playerState.isPlaying && !activityPausedForSiri}
             volume={state.playerState.volume}
             ducked={siriDucking || popupDucking || announceDucking || Boolean(activeSpin)}
+            duckVolume={voiceOpts.duckVolume}
             playbackNonce={state.playerState.playbackNonce}
             isLive={false}
             captionsEnabled={captionsEnabled}
@@ -1566,6 +1628,26 @@ export function TvPage() {
             onEnded={(vid, sid) => emitTvSongEnded(vid, sid)}
             onError={handleYouTubeError}
           />
+
+          {state?.settings?.party?.upNextBannerEnabled !== false &&
+            nextSong &&
+            !songPopup &&
+            !announcePopup &&
+            !welcomeSplash &&
+            !testCountdown &&
+            !isRealCountdown10 &&
+            !activeSpin &&
+            !showWrapped &&
+            !playerProgress.isLiveStream &&
+            playerProgress.videoId === nowPlaying.videoId &&
+            playerProgress.duration >= 40 &&
+            playerProgress.duration - playerProgress.currentTime >= 1 &&
+            playerProgress.duration - playerProgress.currentTime <= 20 && (
+              <TvUpNextBanner
+                song={nextSong}
+                remainingSeconds={playerProgress.duration - playerProgress.currentTime}
+              />
+            )}
 
           <div className="tv-hud-top">
             <div style={{ minWidth: 0, flex: 1 }}>
