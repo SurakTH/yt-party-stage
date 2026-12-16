@@ -108,6 +108,7 @@ export function RemotePage({ defaultTab = 'search' }) {
   const [showAnnounce, setShowAnnounce] = useState(false);
   const [showJump, setShowJump] = useState(false);
   const [duplicateConfirm, setDuplicateConfirm] = useState(null);
+  const [siriResetNonce, setSiriResetNonce] = useState(0);
   const [draftVolume, setDraftVolume] = useState(null);
   const volumeThrottleRef = useRef(0);
   const volumeCommitTimerRef = useRef(null);
@@ -175,7 +176,7 @@ export function RemotePage({ defaultTab = 'search' }) {
           thumbnail: `https://i.ytimg.com/vi/${activeSlot.youtubeVideoId}/hqdefault.jpg`,
           isLiveSlot: true,
         }
-      : nowPlaying
+      : effectiveMode === 'karaoke' && nowPlaying
         ? {
             id: nowPlaying.id,
             videoId: nowPlaying.videoId,
@@ -359,9 +360,13 @@ export function RemotePage({ defaultTab = 'search' }) {
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
               {!connected
                 ? 'กำลังเชื่อมต่อ...'
-                : scheduleState?.enabled && activeSlot
-                  ? `${activeSlot.title} • เหลือ ${formatTimer(scheduleState.remainingSeconds)}`
-                  : 'พร้อมรับคิวเพลง'}
+                : scheduleState?.isOverridden && activeSlot
+                  ? `${activeSlot.title} • กำลังลองแสดง`
+                  : scheduleState?.waitingForSongEnd
+                    ? `${activeSlot?.title || 'กำลังเปลี่ยนช่วง'} • รอเพลงนี้จบก่อน`
+                    : scheduleState?.enabled && activeSlot
+                      ? `${activeSlot.title} • เหลือ ${formatTimer(scheduleState.remainingSeconds)}`
+                      : 'พร้อมรับคิวเพลง'}
             </div>
           </div>
 
@@ -494,6 +499,7 @@ export function RemotePage({ defaultTab = 'search' }) {
             onAddSong={handleAdd}
             onAddBatch={handleAddBatch}
             targetLabel={selectedQueueKey !== activeQueueKey ? selectedSlotLabel : ''}
+            siriResetNonce={siriResetNonce}
           />
         )}
 
@@ -767,7 +773,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                           type="button"
                           className="btn-secondary"
                           style={{ minHeight: 36, padding: '5px 10px', fontSize: '0.8rem', flexShrink: 0 }}
-                          onClick={() => commitAdd(item, '')}
+                          onClick={() => handleAdd(item, '')}
                         >
                           <Plus size={14} />
                           ร้องอีก
@@ -1235,7 +1241,10 @@ export function RemotePage({ defaultTab = 'search' }) {
                 onClick={async () => {
                   const pending = duplicateConfirm;
                   setDuplicateConfirm(null);
-                  await commitAdd(pending.video, pending.siriMessage);
+                  const res = await commitAdd(pending.video, pending.siriMessage);
+                  if (res?.ok) {
+                    setSiriResetNonce((n) => n + 1);
+                  }
                 }}
               >
                 เพิ่มซ้ำเลย

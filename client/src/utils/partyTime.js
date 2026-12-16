@@ -121,3 +121,39 @@ export function getTargetCountdownSeconds(nowClock, targetHHMM, activeSlot = nul
 
   return targetSec >= nowSec ? targetSec - nowSec : DAY_SECONDS - nowSec + targetSec;
 }
+
+function toPartyIntervals(slot) {
+  if (!slot || slot.enabled === false) return [];
+  const startParty = getPartyOrderSeconds(slot.startTime);
+  const rawEndParty = getPartyOrderSeconds(slot.endTime);
+  if (startParty === null || rawEndParty === null || startParty === rawEndParty) {
+    return [];
+  }
+  const endParty = rawEndParty <= startParty ? rawEndParty + DAY_SECONDS : rawEndParty;
+  return [
+    [startParty, endParty],
+    [startParty + DAY_SECONDS, endParty + DAY_SECONDS],
+    [startParty - DAY_SECONDS, endParty - DAY_SECONDS],
+  ];
+}
+
+/**
+ * Returns enabled slots from allSlots whose time range overlaps with targetSlot.
+ * Adjacent slots (e.g., 20:00-22:00 and 22:00-23:50) do NOT overlap.
+ */
+export function findOverlappingSlots(targetSlot, allSlots = []) {
+  const targetIntervals = toPartyIntervals(targetSlot);
+  if (targetIntervals.length === 0 || !Array.isArray(allSlots)) return [];
+  const targetBase = targetIntervals[0];
+
+  const overlapping = [];
+  for (const other of allSlots) {
+    if (!other || other.id === targetSlot.id || other.enabled === false) continue;
+    const otherIntervals = toPartyIntervals(other);
+    const hits = otherIntervals.some(
+      ([oStart, oEnd]) => targetBase[0] < oEnd && oStart < targetBase[1]
+    );
+    if (hits) overlapping.push(other);
+  }
+  return overlapping;
+}

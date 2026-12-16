@@ -2,6 +2,17 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.3.1] - 2026-12-16
+
+### Fixed
+- **TV Popup & Siri TTS Interruption Lifecycle (`TvPage.jsx`, `TvSpinWheelOverlay.jsx`, `siriVoice.js`):** Fixed song pop-ups (Karaoke & Live), Host Megaphone announcements, Welcome Splash (`activityPausedForSiri`), and Spin Wheel auto-close getting stuck permanently with ducked/paused audio when interrupted by 5min/1min warnings, 10s countdowns, or other TTS announcements. Added `onCancel` dismissal handling, 25s hard safety fallback timers, Welcome Splash close (`X`/`Esc`) escape hatch, `TvSpinWheelOverlay` Siri Voice Studio sync, and fixed `chunkWatchdog` default-voice retry self-cancellation.
+- **Activity Schedule Reliability (`server/scheduler.js`, `server/index.js`, `SchedulePanel.jsx`, `TvPage.jsx`, `RemotePage.jsx`):**
+  - Enabled `ลองแสดง` (`manual_slot`) preview even when auto-schedule is disabled (and auto-cleared preview when enabling auto-schedule), with always-visible `"กลับสู่เวลาปกติ"` controls.
+  - Suppressed intrusive fullscreen 10s countdown fireworks/voice over active lyrics in `finish_song` mode, zeroed `remainingSeconds`/`warningLevel` during `waitingForSongEnd`, fixed Host `skip` during `waitingForSongEnd` to transition immediately, and prevented paused songs from blocking `finish_song` overnight.
+  - Preserved active `+5 นาที` extension when saving edits to other slots, handled overshoot on extend during `waitingForSongEnd` (capped at 240m), cleaned up dangling overrides on slot deletion, and blocked `hold` when schedule is disabled.
+  - Added slot time-overlap detection warnings (`findOverlappingSlots`), YouTube URL validation on `youtube_live` save, confirmation before deleting slots with queued songs, and hid stale karaoke controls/Up Next banner during `custom_screen` / `waitingForSongEnd`.
+- **Media, Socket & Mobile UI Resilience (`server/index.js`, `server/youtube.js`, `YouTubeStage.jsx`, `useKaraokeSocket.js`, `SettingsPanel.jsx`, `RemotePage.jsx`, `SongSearchBox.jsx`):** Reset caption tracks on immediate `queue:add`/`queue:add-batch` and video switches, fixed `tv:song-error` title in `youtube_live`, guarded stale `tv:song-ended` on empty stage, bounds-checked `decodeHtmlEntities` code points, added 8s timeout & connection check to `emitAck`, validated trimmed PIN before updating, and aligned Mobile History `"ร้องอีก"` duplicate check + Siri note reset.
+
 ## [2.3.0] - 2026-12-16
 
 ### Added

@@ -698,9 +698,14 @@ export function SettingsPanel({
               type="button"
               className="btn-secondary"
               onClick={async () => {
-                const res = await updateSettings({ newPin });
+                const cleanPin = newPin.trim();
+                if (!/^\d{4,8}$/.test(cleanPin)) {
+                  showToast?.('PIN ต้องเป็นตัวเลข 4–8 หลัก');
+                  return;
+                }
+                const res = await updateSettings({ newPin: cleanPin });
                 if (res?.ok) {
-                  await verifyPin(newPin);
+                  await verifyPin(cleanPin);
                   setNewPin('');
                   showToast?.('เปลี่ยน PIN แล้ว');
                 }

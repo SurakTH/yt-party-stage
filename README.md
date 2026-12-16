@@ -9,7 +9,7 @@
 ![Express](https://img.shields.io/badge/Express-5-000000?style=for-the-badge&logo=express&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Realtime-010101?style=for-the-badge&logo=socketdotio&logoColor=white)
 ![Local-First](https://img.shields.io/badge/Network-LAN%20%2B%20Tailscale-F6D27E?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Tests-32%20Passed-34D399?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Tests-36%20Passed-34D399?style=for-the-badge)
 
 <br/>
 
@@ -136,7 +136,7 @@
 ```bash
 npm run setup          # ติดตั้ง dependencies ทั้ง server + client และ build หน้าเว็บ
 npm start              # เริ่มเซิร์ฟเวอร์บน http://localhost:3456
-npm test               # รัน Automated Tests ทั้งหมด (32 tests)
+npm test               # รัน Automated Tests ทั้งหมด (36 tests)
 npm run test:mac       # รัน Swift Unit Tests ฝั่ง macOS (12 tests)
 npm run build          # Build หน้าเว็บ Production (client/dist)
 npm run build:mac      # สร้าง Party Karaoke.app + DMG (เฉพาะ macOS Apple Silicon)

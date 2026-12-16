@@ -30,6 +30,7 @@ export function SongSearchBox({
   placeholder = 'พิมพ์ชื่อเพลง / MV หรือวางลิงก์ YouTube...',
   compact = false,
   targetLabel = '',
+  siriResetNonce = 0,
 }) {
   const [query, setQuery] = useState('');
   const [siriMessage, setSiriMessage] = useState('');
@@ -60,6 +61,12 @@ export function SongSearchBox({
       timers.clear();
     };
   }, []);
+
+  useEffect(() => {
+    if (siriResetNonce > 0) {
+      setSiriMessage('');
+    }
+  }, [siriResetNonce]);
 
   useEffect(() => {
     const trimmed = query.trim();

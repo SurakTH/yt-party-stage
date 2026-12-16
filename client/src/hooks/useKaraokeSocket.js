@@ -234,11 +234,25 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const emitAck = useCallback(
     (event, payload = {}) =>
       new Promise((resolve) => {
-        if (!socketRef.current) {
-          resolve({ ok: false, error: 'ยังไม่ได้เชื่อมต่อเซิร์ฟเวอร์' });
+        if (!socketRef.current || !socketRef.current.connected) {
+          const msg = 'ยังไม่ได้เชื่อมต่อเซิร์ฟเวอร์';
+          showToast(msg);
+          resolve({ ok: false, error: msg });
           return;
         }
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          const msg = 'การเชื่อมต่อขัดข้อง กรุณาลองใหม่';
+          showToast(msg);
+          resolve({ ok: false, error: msg });
+        }, 8000);
+
         socketRef.current.emit(event, payload, (res) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
           if (res && !res.ok && res.error) {
             showToast(res.error);
           }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { FireworksCanvas } from './FireworksCanvas.jsx';
 import { playPartySfx, playWheelTick } from '../utils/partySfx.js';
-import { speakThai } from '../utils/siriVoice.js';
+import { normalizeVoiceSettings, speakThai } from '../utils/siriVoice.js';
 
 const SLICE_COLORS = [
   '#F59E0B',
@@ -30,7 +30,7 @@ function describeSlice(cx, cy, r, startAngle, endAngle) {
   return `M ${cx} ${cy} L ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y} Z`;
 }
 
-export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) {
+export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, voiceOpts = {}, onClose }) {
   const [rotation, setRotation] = useState(0);
   const [spinning, setSpinning] = useState(false);
   const [done, setDone] = useState(false);
@@ -38,6 +38,8 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
   const [speechDone, setSpeechDone] = useState(true);
   const voiceEnabledRef = useRef(voiceEnabled);
   voiceEnabledRef.current = voiceEnabled;
+  const voiceOptsRef = useRef(voiceOpts);
+  voiceOptsRef.current = voiceOpts;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -79,9 +81,12 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
       }
       if (voiceEnabledRef.current) {
         setSpeechDone(false);
+        const opts = normalizeVoiceSettings(voiceOptsRef.current);
         cancelSpeech = speakThai(`ผู้โชคดีคือ ${spinEvent.winner} ค่ะ!`, {
-          chime: 'celebrate',
+          ...opts,
+          chime: opts.chimeEnabled ? 'celebrate' : null,
           onEnd: () => setSpeechDone(true),
+          onCancel: () => setSpeechDone(true),
         });
       } else {
         setSpeechDone(true);

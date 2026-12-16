@@ -83,7 +83,7 @@ export function isTimeInRange(nowSec, startSec, endSec) {
 export function getRemainingSeconds(nowSec, startSec, endSec, extraSeconds = 0) {
   const baseDuration =
     startSec < endSec ? endSec - startSec : DAY_SECONDS - startSec + endSec;
-  const totalDuration = baseDuration + Math.max(0, extraSeconds);
+  const totalDuration = Math.min(DAY_SECONDS - 1, baseDuration + Math.max(0, extraSeconds));
   const elapsed =
     nowSec >= startSec ? nowSec - startSec : DAY_SECONDS - startSec + nowSec;
   return Math.max(0, totalDuration - elapsed);
@@ -138,6 +138,32 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
     }))
     .filter((s) => s.startSec !== null && s.endSec !== null && s.startSec !== s.endSec);
 
+  // Host manual slot override / preview (works even when auto-schedule is disabled)
+  if (runtime.overrideMode === 'manual_slot' && runtime.manualSlotId) {
+    const manualSlot =
+      parsedSlots.find((s) => s.id === runtime.manualSlotId) ||
+      (Array.isArray(slots) ? slots.find((s) => s.id === runtime.manualSlotId) : null);
+    if (manualSlot) {
+      return {
+        nowIso: nowDate.toISOString(),
+        nowClock,
+        enabled: Boolean(runtime.enabled),
+        effectiveMode: manualSlot.mode || 'karaoke',
+        activeSlot: manualSlot,
+        nextSlot: null,
+        nextTransitionTitle: null,
+        remainingSeconds: null,
+        secondsUntilNext: null,
+        warningLevel: null,
+        isOverridden: true,
+        overrideMode: 'manual_slot',
+        waitingForSongEnd: false,
+        pendingSlotId: null,
+        extendedMinutes: 0,
+      };
+    }
+  }
+
   if (runtime.enabled === false) {
     return {
       nowIso: nowDate.toISOString(),
@@ -156,32 +182,6 @@ export function computeScheduleState(nowDate, slots = [], runtime = {}) {
       pendingSlotId: runtime.pendingSlotId || null,
       extendedMinutes: 0,
     };
-  }
-
-  // Host manual slot override / preview
-  if (runtime.overrideMode === 'manual_slot' && runtime.manualSlotId) {
-    const manualSlot =
-      parsedSlots.find((s) => s.id === runtime.manualSlotId) ||
-      (Array.isArray(slots) ? slots.find((s) => s.id === runtime.manualSlotId) : null);
-    if (manualSlot) {
-      return {
-        nowIso: nowDate.toISOString(),
-        nowClock,
-        enabled: true,
-        effectiveMode: manualSlot.mode || 'karaoke',
-        activeSlot: manualSlot,
-        nextSlot: null,
-        nextTransitionTitle: null,
-        remainingSeconds: null,
-        secondsUntilNext: null,
-        warningLevel: null,
-        isOverridden: true,
-        overrideMode: 'manual_slot',
-        waitingForSongEnd: false,
-        pendingSlotId: null,
-        extendedMinutes: 0,
-      };
-    }
   }
 
   // Host hold mode (pauses automatic transitions while keeping current mode)

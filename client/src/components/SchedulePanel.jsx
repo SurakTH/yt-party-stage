@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   CalendarClock,
   Clock,
   Eye,
@@ -11,7 +12,20 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { isSlotPassedInPartyDay, sortSlotsByPartyTime } from '../utils/partyTime.js';
+import {
+  findOverlappingSlots,
+  isSlotPassedInPartyDay,
+  sortSlotsByPartyTime,
+} from '../utils/partyTime.js';
+
+function isValidYouTubeInput(raw) {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return false;
+  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return true;
+  return /(?:(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)\/(?:watch\?(?:[^#\s]*&)?v=|(?:live|shorts|embed|v)\/)|youtu\.be\/)[A-Za-z0-9_-]{11}(?:[?&#/\s]|$)/i.test(
+    trimmed
+  );
+}
 
 function createEmptySlot() {
   return {
@@ -58,6 +72,7 @@ export function SchedulePanel({
   loadPreset,
 }) {
   const [editingSlot, setEditingSlot] = useState(null);
+  const [deletingSlot, setDeletingSlot] = useState(null);
   const [urlPreview, setUrlPreview] = useState(null);
   const [validatingUrl, setValidatingUrl] = useState(false);
   const [uploadingBg, setUploadingBg] = useState(false);
@@ -139,6 +154,14 @@ export function SchedulePanel({
       showToast?.('เวลาเริ่มและเวลาจบต้องไม่เท่ากัน');
       return;
     }
+    if (
+      editingSlot.mode === 'youtube_live' &&
+      editingSlot.youtubeUrl?.trim() &&
+      !isValidYouTubeInput(editingSlot.youtubeUrl)
+    ) {
+      showToast?.('ลิงก์ YouTube ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
+      return;
+    }
     const next = [...slots];
     const idx = next.findIndex((s) => s.id === editingSlot.id);
     if (idx >= 0) next[idx] = editingSlot;
@@ -166,16 +189,24 @@ export function SchedulePanel({
         >
           <div>
             <div style={{ fontWeight: 700, fontSize: 'var(--text-lg)' }}>
-              {isEnabled ? 'เปิดตารางกิจกรรมอัตโนมัติอยู่' : 'โหมดเล่นเพลงอิสระ'}
+              {scheduleState?.isOverridden
+                ? 'กำลังลองแสดงกิจกรรมชั่วคราว'
+                : isEnabled
+                  ? 'เปิดตารางกิจกรรมอัตโนมัติอยู่'
+                  : 'โหมดเล่นเพลงอิสระ'}
             </div>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
-              {isEnabled
-                ? activeSlot
-                  ? `กำลังอยู่ในช่วง: ${activeSlot.title} (เหลือ ${formatTimer(scheduleState?.remainingSeconds)})`
-                  : 'ยังไม่ถึงช่วงกิจกรรมถัดไป ตอนนี้เปิดเพลงได้ตามปกติ'
-                : 'เปิดเพลงได้เรื่อยๆ และยังสามารถจองเพลงเข้ากิจกรรมล่วงหน้าได้'}
+              {scheduleState?.isOverridden
+                ? `กำลังแสดง: ${activeSlot?.title || 'โหมดชั่วคราว'} (กด "กลับสู่เวลาปกติ" เพื่อออก)`
+                : scheduleState?.waitingForSongEnd
+                  ? `รอเพลงนี้จบก่อน → ถัดไป: ${scheduleState.nextTransitionTitle || 'ช่วงถัดไป'}`
+                  : isEnabled
+                    ? activeSlot
+                      ? `กำลังอยู่ในช่วง: ${activeSlot.title} (เหลือ ${formatTimer(scheduleState?.remainingSeconds)})`
+                      : 'ยังไม่ถึงช่วงกิจกรรมถัดไป ตอนนี้เปิดเพลงได้ตามปกติ'
+                    : 'เปิดเพลงได้เรื่อยๆ และยังสามารถจองเพลงเข้ากิจกรรมล่วงหน้าได้'}
             </div>
-            {isEnabled && scheduleState?.extendedMinutes > 0 && (
+            {isEnabled && scheduleState?.extendedMinutes > 0 && !scheduleState?.isOverridden && (
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)', marginTop: 4 }}>
                 กำลังต่อเวลา +{scheduleState.extendedMinutes} นาที (ถึงเวลาแล้วจะสลับเข้าช่วงถัดไปอัตโนมัติ)
               </div>
@@ -190,7 +221,7 @@ export function SchedulePanel({
           </button>
         </div>
 
-        {isEnabled && (activeSlot || scheduleState?.isOverridden) && (
+        {((isEnabled && activeSlot) || scheduleState?.isOverridden) && (
           <div
             className="divider-row"
             style={{
@@ -201,12 +232,12 @@ export function SchedulePanel({
               flexWrap: 'wrap',
             }}
           >
-            {activeSlot && !scheduleState?.isOverridden && (
+            {isEnabled && activeSlot && !scheduleState?.isOverridden && (
               <button className="btn-primary" onClick={() => extendSchedule(5)}>
                 ต่อเวลา +5 นาที
               </button>
             )}
-            {scheduleState?.nextSlot && (
+            {isEnabled && scheduleState?.nextSlot && (
               <button
                 className="btn-secondary"
                 onClick={() => overrideSchedule('next_slot')}
@@ -314,6 +345,35 @@ export function SchedulePanel({
               />
             </div>
           </div>
+
+          {(() => {
+            const overlaps = findOverlappingSlots(editingSlot, slots);
+            if (overlaps.length === 0) return null;
+            return (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 8,
+                  padding: '9px 12px',
+                  borderRadius: 10,
+                  marginBottom: 12,
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  color: '#fde68a',
+                  fontSize: '0.8rem',
+                }}
+              >
+                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  เวลาซ้อนทับกับ:{' '}
+                  {overlaps
+                    .map((o) => `"${o.title || 'ช่วงกิจกรรม'}" (${o.startTime}–${o.endTime})`)
+                    .join(', ')}
+                </div>
+              </div>
+            );
+          })()}
 
           <div style={{ marginBottom: 14 }}>
             <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
@@ -432,9 +492,14 @@ export function SchedulePanel({
                   className="field-input"
                   placeholder="https://www.youtube.com/watch?v=..."
                   value={editingSlot.youtubeUrl}
-                  onChange={(e) =>
-                    setEditingSlot({ ...editingSlot, youtubeUrl: e.target.value })
-                  }
+                  onChange={(e) => {
+                    setUrlPreview(null);
+                    setEditingSlot({
+                      ...editingSlot,
+                      youtubeUrl: e.target.value,
+                      youtubeVideoId: '',
+                    });
+                  }}
                 />
                 <button
                   type="button"
@@ -589,11 +654,12 @@ export function SchedulePanel({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {slots.map((slot) => {
-              const isCurrent = isEnabled && activeSlot?.id === slot.id;
+              const isCurrent = (isEnabled || scheduleState?.isOverridden) && activeSlot?.id === slot.id;
               const isPassed =
                 isEnabled &&
                 !isCurrent &&
                 isSlotPassedInPartyDay(slot, scheduleState?.nowClock, activeSlot?.id);
+              const hasOverlap = findOverlappingSlots(slot, slots).length > 0;
               const queuedCount =
                 slot.mode === 'karaoke' ? (queues[slot.id] || []).length : 0;
               return (
@@ -628,6 +694,20 @@ export function SchedulePanel({
                         {slot.startTime}–{slot.endTime}
                       </span>
                       <strong>{slot.title}</strong>
+                      {hasOverlap && (
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: 'rgba(245, 158, 11, 0.16)',
+                            border: '1px solid rgba(245, 158, 11, 0.4)',
+                            color: '#fde68a',
+                          }}
+                        >
+                          ซ้อนทับเวลา
+                        </span>
+                      )}
                       {isPassed && (
                         <span
                           style={{
@@ -683,7 +763,13 @@ export function SchedulePanel({
                       className="btn-icon"
                       style={{ width: 38, height: 38 }}
                       title="ลบ"
-                      onClick={() => saveSchedule(slots.filter((s) => s.id !== slot.id))}
+                      onClick={() => {
+                        if (queuedCount > 0) {
+                          setDeletingSlot({ slot, queuedCount });
+                        } else {
+                          saveSchedule(slots.filter((s) => s.id !== slot.id));
+                        }
+                      }}
                     >
                       <Trash2 size={15} color="var(--crimson)" />
                     </button>
@@ -694,6 +780,49 @@ export function SchedulePanel({
           </div>
         )}
       </div>
+
+      {deletingSlot && (
+        <div
+          className="schedule-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ยืนยันลบกิจกรรม"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDeletingSlot(null);
+          }}
+        >
+          <div className="schedule-modal-sheet" style={{ maxWidth: 400, padding: 20 }}>
+            <h3 className="font-display" style={{ fontSize: '1.15rem', margin: '0 0 8px' }}>
+              ลบกิจกรรม "{deletingSlot.slot.title}"?
+            </h3>
+            <p style={{ margin: '0 0 16px', fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+              กิจกรรมนี้มีเพลงที่จองคิวไว้แล้ว {deletingSlot.queuedCount} เพลง หากลบจะไม่สามารถเลือกช่วงนี้ได้
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                className="btn-danger"
+                style={{ flex: 1 }}
+                onClick={async () => {
+                  const id = deletingSlot.slot.id;
+                  setDeletingSlot(null);
+                  await saveSchedule(slots.filter((s) => s.id !== id));
+                  showToast?.('ลบกิจกรรมแล้ว');
+                }}
+              >
+                ยืนยันลบ
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setDeletingSlot(null)}
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

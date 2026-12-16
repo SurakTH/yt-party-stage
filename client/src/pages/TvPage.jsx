@@ -142,6 +142,7 @@ export function TvPage() {
   const [showAnnounceModal, setShowAnnounceModal] = useState(false);
   const [showSpinModal, setShowSpinModal] = useState(false);
   const [duplicateConfirm, setDuplicateConfirm] = useState(null);
+  const [siriResetNonce, setSiriResetNonce] = useState(0);
   const [activityPausedForSiri, setActivityPausedForSiri] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(() => isAudioUnlocked());
 
@@ -157,6 +158,8 @@ export function TvPage() {
   const welcomeCleanupRef = useRef(null);
   const announceCleanupRef = useRef(null);
   const testVoiceCleanupRef = useRef(null);
+  const warningSpeechCleanupRef = useRef(null);
+  const countdownSpeechCleanupRef = useRef(null);
   const siriTokenRef = useRef(0);
   const photoTimerRef = useRef(null);
   const reactionTimersRef = useRef(new Set());
@@ -189,10 +192,29 @@ export function TvPage() {
   };
   const voiceOpts = normalizeVoiceSettings(voiceCfg);
 
+  const willWaitForSongEnd =
+    effectiveMode === 'karaoke' &&
+    activeSlot?.transitionMode === 'finish_song' &&
+    Boolean(nowPlaying && !nowPlaying.isAutoDj) &&
+    Boolean(state?.playerState?.isPlaying);
+  const countdownRemaining =
+    scheduleState?.enabled && !scheduleState?.waitingForSongEnd
+      ? scheduleState?.remainingSeconds ?? scheduleState?.secondsUntilNext ?? null
+      : null;
+  const isRealCountdown10 =
+    scheduleState?.enabled &&
+    !scheduleState?.waitingForSongEnd &&
+    !willWaitForSongEnd &&
+    scheduleState?.warningLevel === '10sec' &&
+    countdownRemaining !== null &&
+    countdownRemaining >= 1 &&
+    countdownRemaining <= 10;
+
   latestRef.current = {
     voiceCfg,
     activeSlot,
     scheduleEnabled: Boolean(scheduleState?.enabled),
+    scheduleOverridden: Boolean(scheduleState?.isOverridden),
     freeplayShowSongPopup: state?.settings?.freeplayShowSongPopup !== false,
   };
 
@@ -211,7 +233,7 @@ export function TvPage() {
     };
   }, [audioUnlocked]);
 
-  const createSiriCallbacks = (onEndExtra) => {
+  const createSiriCallbacks = (onEndExtra, onCancelExtra) => {
     const token = ++siriTokenRef.current;
     return {
       onStart: () => {
@@ -223,6 +245,7 @@ export function TvPage() {
       },
       onCancel: () => {
         if (siriTokenRef.current === token) setSiriDucking(false);
+        onCancelExtra?.();
       },
     };
   };
@@ -235,6 +258,8 @@ export function TvPage() {
       welcomeCleanupRef.current?.();
       announceCleanupRef.current?.();
       testVoiceCleanupRef.current?.();
+      warningSpeechCleanupRef.current?.();
+      countdownSpeechCleanupRef.current?.();
       if (photoTimerRef.current) clearTimeout(photoTimerRef.current);
       if (volumeCommitTimerRef.current) clearTimeout(volumeCommitTimerRef.current);
       for (const t of rTimers) clearTimeout(t);
@@ -280,34 +305,53 @@ export function TvPage() {
     setAnnouncePopup({ id: announceEvent.id, message: msg });
     setAnnounceDucking(true);
 
+    let aborted = false;
     let closeTimer = null;
+    let safetyTimer = null;
     let cancelSpeech = () => {};
     const { voiceCfg: vCfg } = latestRef.current;
     const opts = normalizeVoiceSettings(vCfg);
 
+    const dismiss = () => {
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+      if (safetyTimer) {
+        clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      announceCleanupRef.current = null;
+      setAnnouncePopup(null);
+      setAnnounceDucking(false);
+    };
+
+    safetyTimer = setTimeout(() => {
+      if (!aborted) dismiss();
+    }, 25000);
+
     if (vCfg.enabled) {
       const startedAt = Date.now();
+      const scheduleClose = () => {
+        if (aborted) return;
+        if (closeTimer) clearTimeout(closeTimer);
+        const elapsed = Date.now() - startedAt;
+        const waitMs = Math.max(900, 2800 - elapsed);
+        closeTimer = setTimeout(dismiss, waitMs);
+      };
       cancelSpeech = speakThai(`ประกาศจากผู้จัดงาน, ${msg}`, {
         ...opts,
         chime: opts.chimeEnabled ? 'notice' : null,
-        ...createSiriCallbacks(() => {
-          const elapsed = Date.now() - startedAt;
-          const waitMs = Math.max(900, 2800 - elapsed);
-          closeTimer = setTimeout(() => {
-            setAnnouncePopup(null);
-            setAnnounceDucking(false);
-          }, waitMs);
-        }),
+        ...createSiriCallbacks(scheduleClose, scheduleClose),
       });
     } else {
-      closeTimer = setTimeout(() => {
-        setAnnouncePopup(null);
-        setAnnounceDucking(false);
-      }, 5000);
+      closeTimer = setTimeout(dismiss, 5000);
     }
 
     announceCleanupRef.current = () => {
+      aborted = true;
       if (closeTimer) clearTimeout(closeTimer);
+      if (safetyTimer) clearTimeout(safetyTimer);
       cancelSpeech();
     };
   }, [announceEvent, clearAnnounceEvent]);
@@ -420,6 +464,9 @@ export function TvPage() {
   useEffect(() => {
     // 1. YouTube Live / Linked Video Mode Pop-up (plays video dimmed & ducked behind, NO requester name)
     if (effectiveMode === 'youtube_live' && activeSlot) {
+      if (welcomeSplash || testCountdown || isRealCountdown10) {
+        return;
+      }
       const liveKey = `live:${activeSlot.id}:${activeSlot.youtubeVideoId || ''}`;
       if (lastPopupKeyRef.current === liveKey) return;
       lastPopupKeyRef.current = liveKey;
@@ -449,37 +496,56 @@ export function TvPage() {
       });
       setPopupDucking(true);
 
+      let aborted = false;
       let closeTimer = null;
+      let safetyTimer = null;
       let cancelSpeech = () => {};
       const { voiceCfg: vCfg } = latestRef.current;
       const opts = normalizeVoiceSettings(vCfg);
+
+      const dismiss = () => {
+        if (closeTimer) {
+          clearTimeout(closeTimer);
+          closeTimer = null;
+        }
+        if (safetyTimer) {
+          clearTimeout(safetyTimer);
+          safetyTimer = null;
+        }
+        popupCleanupRef.current = null;
+        setSongPopup(null);
+        setPopupDucking(false);
+      };
+
+      safetyTimer = setTimeout(() => {
+        if (!aborted) dismiss();
+      }, 25000);
 
       if (vCfg.enabled) {
         const speechText = `เข้าสู่ช่วง ${activeSlot.title} แล้วค่ะ${
           customMsg ? ` ${customMsg}` : ''
         }`;
         const startedAt = Date.now();
+        const scheduleClose = () => {
+          if (aborted) return;
+          if (closeTimer) clearTimeout(closeTimer);
+          const elapsed = Date.now() - startedAt;
+          const waitMs = Math.max(800, 2600 - elapsed);
+          closeTimer = setTimeout(dismiss, waitMs);
+        };
         cancelSpeech = speakThai(speechText, {
           ...opts,
           chime: opts.chimeEnabled ? 'celebrate' : null,
-          ...createSiriCallbacks(() => {
-            const elapsed = Date.now() - startedAt;
-            const waitMs = Math.max(800, 2600 - elapsed);
-            closeTimer = setTimeout(() => {
-              setSongPopup(null);
-              setPopupDucking(false);
-            }, waitMs);
-          }),
+          ...createSiriCallbacks(scheduleClose, scheduleClose),
         });
       } else {
-        closeTimer = setTimeout(() => {
-          setSongPopup(null);
-          setPopupDucking(false);
-        }, 5000);
+        closeTimer = setTimeout(dismiss, 5000);
       }
 
       popupCleanupRef.current = () => {
+        aborted = true;
         if (closeTimer) clearTimeout(closeTimer);
+        if (safetyTimer) clearTimeout(safetyTimer);
         cancelSpeech();
       };
       return;
@@ -495,7 +561,17 @@ export function TvPage() {
       return;
     }
 
-    if (welcomeSplash || activityPausedForSiri || announcePopup || activeSpin) return;
+    if (
+      welcomeSplash ||
+      activityPausedForSiri ||
+      announcePopup ||
+      activeSpin ||
+      testCountdown ||
+      isRealCountdown10 ||
+      transitionEvent
+    ) {
+      return;
+    }
 
     const songKey = `song:${nowPlaying.id}`;
     if (lastPopupKeyRef.current === songKey) return;
@@ -506,13 +582,14 @@ export function TvPage() {
 
     const {
       scheduleEnabled,
+      scheduleOverridden,
       activeSlot: curSlot,
       freeplayShowSongPopup,
       voiceCfg: vCfg,
     } = latestRef.current;
 
     const popupAllowed =
-      scheduleEnabled && curSlot?.mode === 'karaoke'
+      (scheduleEnabled || scheduleOverridden) && curSlot?.mode === 'karaoke'
         ? curSlot.showSongPopup !== false
         : freeplayShowSongPopup;
 
@@ -536,8 +613,28 @@ export function TvPage() {
     });
     setPopupDucking(true);
 
+    let aborted = false;
     let closeTimer = null;
+    let safetyTimer = null;
     let cancelSpeech = () => {};
+
+    const dismiss = () => {
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+      if (safetyTimer) {
+        clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      popupCleanupRef.current = null;
+      setSongPopup(null);
+      setPopupDucking(false);
+    };
+
+    safetyTimer = setTimeout(() => {
+      if (!aborted) dismiss();
+    }, 25000);
 
     if (vCfg.enabled) {
       const whoText =
@@ -547,27 +644,26 @@ export function TvPage() {
       }`;
       const startedAt = Date.now();
       const opts = normalizeVoiceSettings(vCfg);
+      const scheduleClose = () => {
+        if (aborted) return;
+        if (closeTimer) clearTimeout(closeTimer);
+        const elapsed = Date.now() - startedAt;
+        const waitMs = Math.max(800, 2600 - elapsed);
+        closeTimer = setTimeout(dismiss, waitMs);
+      };
       cancelSpeech = speakThai(speechText, {
         ...opts,
         chime: opts.chimeEnabled ? 'notice' : null,
-        ...createSiriCallbacks(() => {
-          const elapsed = Date.now() - startedAt;
-          const waitMs = Math.max(800, 2600 - elapsed);
-          closeTimer = setTimeout(() => {
-            setSongPopup(null);
-            setPopupDucking(false);
-          }, waitMs);
-        }),
+        ...createSiriCallbacks(scheduleClose, scheduleClose),
       });
     } else {
-      closeTimer = setTimeout(() => {
-        setSongPopup(null);
-        setPopupDucking(false);
-      }, 5000);
+      closeTimer = setTimeout(dismiss, 5000);
     }
 
     popupCleanupRef.current = () => {
+      aborted = true;
       if (closeTimer) clearTimeout(closeTimer);
+      if (safetyTimer) clearTimeout(safetyTimer);
       cancelSpeech();
     };
   }, [
@@ -580,7 +676,21 @@ export function TvPage() {
     activityPausedForSiri,
     announcePopup,
     activeSpin,
+    testCountdown,
+    isRealCountdown10,
+    transitionEvent,
   ]);
+
+  // Dismiss any active song pop-up immediately when 10s countdown or welcome splash takes over
+  useEffect(() => {
+    if (!testCountdown && !isRealCountdown10 && !welcomeSplash) return;
+    if (popupCleanupRef.current || songPopup || popupDucking) {
+      popupCleanupRef.current?.();
+      popupCleanupRef.current = null;
+      setSongPopup(null);
+      setPopupDucking(false);
+    }
+  }, [testCountdown, isRealCountdown10, welcomeSplash, songPopup, popupDucking]);
 
   // Auto-skip countdown for unembeddable karaoke video when queue has next song
   useEffect(() => {
@@ -607,20 +717,9 @@ export function TvPage() {
   }, [embedError, effectiveMode, activeQueue.length, sendPlayerCmd]);
 
   // Siri: Announce 5min / 1min warnings & 10s real countdown
-  const countdownRemaining =
-    scheduleState?.enabled && !scheduleState?.waitingForSongEnd
-      ? scheduleState?.remainingSeconds ?? scheduleState?.secondsUntilNext ?? null
-      : null;
-  const isRealCountdown10 =
-    scheduleState?.enabled &&
-    scheduleState?.warningLevel === '10sec' &&
-    countdownRemaining !== null &&
-    countdownRemaining >= 1 &&
-    countdownRemaining <= 10;
-
   useEffect(() => {
     const { voiceCfg: vCfg } = latestRef.current;
-    if (!vCfg.enabled || !scheduleState?.enabled) return;
+    if (!vCfg.enabled || !scheduleState?.enabled || testCountdown) return;
     const level = scheduleState?.warningLevel;
     const targetTitle =
       scheduleState?.nextTransitionTitle || nextSlot?.title || 'ช่วงเวลาถัดไป';
@@ -631,11 +730,15 @@ export function TvPage() {
         lastSpokenWarningRef.current = warnKey;
         const minsText = level === '5min' ? '5 นาที' : '1 นาที';
         const opts = normalizeVoiceSettings(vCfg);
-        speakThai(`อีก ${minsText} จะเข้าสู่ ${targetTitle} ค่ะ`, {
-          ...opts,
-          chime: opts.chimeEnabled ? 'notice' : null,
-          ...createSiriCallbacks(),
-        });
+        warningSpeechCleanupRef.current?.();
+        warningSpeechCleanupRef.current = speakThai(
+          `อีก ${minsText} จะเข้าสู่ ${targetTitle} ค่ะ`,
+          {
+            ...opts,
+            chime: opts.chimeEnabled ? 'notice' : null,
+            ...createSiriCallbacks(),
+          }
+        );
       }
     } else if (!level) {
       lastSpokenWarningRef.current = '';
@@ -646,15 +749,20 @@ export function TvPage() {
     scheduleState?.enabled,
     scheduleState?.nextTransitionTitle,
     nextSlot?.title,
+    testCountdown,
   ]);
 
   useEffect(() => {
+    if (!isRealCountdown10) {
+      lastSpokenDigitRef.current = null;
+      return;
+    }
     const { voiceCfg: vCfg } = latestRef.current;
-    if (!vCfg.enabled || !vCfg.announceCountdown10 || !isRealCountdown10) return;
+    if (!vCfg.enabled || !vCfg.announceCountdown10 || testCountdown) return;
     if (lastSpokenDigitRef.current === countdownRemaining) return;
     lastSpokenDigitRef.current = countdownRemaining;
 
-    speakCountdownDigit(countdownRemaining, {
+    countdownSpeechCleanupRef.current = speakCountdownDigit(countdownRemaining, {
       ...normalizeVoiceSettings(vCfg),
       ...createSiriCallbacks(),
     });
@@ -663,6 +771,7 @@ export function TvPage() {
     countdownRemaining,
     scheduleState?.nextTransitionTitle,
     nextSlot?.title,
+    testCountdown,
   ]);
 
   // Handle Test 10s Countdown triggered from Settings
@@ -688,7 +797,7 @@ export function TvPage() {
 
     const { voiceCfg: vCfg } = latestRef.current;
     if (vCfg.enabled && vCfg.announceCountdown10) {
-      speakCountdownDigit(testCountdown.seconds, {
+      countdownSpeechCleanupRef.current = speakCountdownDigit(testCountdown.seconds, {
         ...normalizeVoiceSettings(vCfg),
         ...createSiriCallbacks(),
       });
@@ -713,7 +822,9 @@ export function TvPage() {
       clearTransitionEvent();
       return;
     }
-    const title = transitionEvent.slot?.title || 'ช่วงกิจกรรมใหม่';
+    const title =
+      transitionEvent.slot?.title ||
+      (transitionEvent.mode === 'karaoke' ? 'โหมดเล่นเพลงอิสระ' : 'ช่วงกิจกรรมใหม่');
     const customMsg = transitionEvent.slot?.siriMessage || '';
     setWelcomeSplash({ title, siriMessage: customMsg, at: Date.now() });
     clearTransitionEvent();
@@ -731,9 +842,29 @@ export function TvPage() {
     welcomeCleanupRef.current = null;
     setActivityPausedForSiri(true);
 
+    let aborted = false;
     let closeTimer = null;
+    let safetyTimer = null;
     let cancelSpeech = () => {};
     const { voiceCfg: vCfg } = latestRef.current;
+
+    const dismiss = () => {
+      if (closeTimer) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+      if (safetyTimer) {
+        clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      welcomeCleanupRef.current = null;
+      setWelcomeSplash(null);
+      setActivityPausedForSiri(false);
+    };
+
+    safetyTimer = setTimeout(() => {
+      if (!aborted) dismiss();
+    }, 25000);
 
     if (
       vCfg.enabled &&
@@ -744,27 +875,26 @@ export function TvPage() {
       }`;
       const startedAt = Date.now();
       const opts = normalizeVoiceSettings(vCfg);
+      const scheduleClose = () => {
+        if (aborted) return;
+        if (closeTimer) clearTimeout(closeTimer);
+        const elapsed = Date.now() - startedAt;
+        const waitMs = Math.max(800, 2600 - elapsed);
+        closeTimer = setTimeout(dismiss, waitMs);
+      };
       cancelSpeech = speakThai(text, {
         ...opts,
         chime: opts.chimeEnabled ? 'celebrate' : null,
-        ...createSiriCallbacks(() => {
-          const elapsed = Date.now() - startedAt;
-          const waitMs = Math.max(800, 2600 - elapsed);
-          closeTimer = setTimeout(() => {
-            setWelcomeSplash(null);
-            setActivityPausedForSiri(false);
-          }, waitMs);
-        }),
+        ...createSiriCallbacks(scheduleClose, scheduleClose),
       });
     } else {
-      closeTimer = setTimeout(() => {
-        setWelcomeSplash(null);
-        setActivityPausedForSiri(false);
-      }, 3500);
+      closeTimer = setTimeout(dismiss, 3500);
     }
 
     welcomeCleanupRef.current = () => {
+      aborted = true;
       if (closeTimer) clearTimeout(closeTimer);
+      if (safetyTimer) clearTimeout(safetyTimer);
       cancelSpeech();
     };
   }, [welcomeSplash]);
@@ -799,7 +929,7 @@ export function TvPage() {
           title: activeSlot.title,
           isLiveSlot: true,
         }
-      : nowPlaying
+      : effectiveMode === 'karaoke' && nowPlaying
         ? {
             id: nowPlaying.id,
             videoId: nowPlaying.videoId,
@@ -814,7 +944,12 @@ export function TvPage() {
       const key = e.key.toLowerCase();
       if (key === 'escape') {
         if (duplicateConfirm) setDuplicateConfirm(null);
-        else if (showAnnounceModal) setShowAnnounceModal(false);
+        else if (welcomeSplash) {
+          welcomeCleanupRef.current?.();
+          welcomeCleanupRef.current = null;
+          setWelcomeSplash(null);
+          setActivityPausedForSiri(false);
+        } else if (showAnnounceModal) setShowAnnounceModal(false);
         else if (showSpinModal) setShowSpinModal(false);
         else if (activeSpin) setActiveSpin(null);
         else if (showWrapped) setShowWrapped(false);
@@ -852,6 +987,7 @@ export function TvPage() {
   }, [
     drawer,
     duplicateConfirm,
+    welcomeSplash,
     showAnnounceModal,
     showSpinModal,
     activeSpin,
@@ -872,11 +1008,15 @@ export function TvPage() {
       return `จบเพลงนี้แล้วจะเข้าสู่: ${targetName}`;
     }
     const level = scheduleState?.warningLevel;
+    if (willWaitForSongEnd && level === '10sec') {
+      const secs = countdownRemaining ?? 0;
+      return `อีก ${formatTimer(secs)} จบช่วง (จะรอเพลงนี้จบก่อน)`;
+    }
     if (level !== '5min' && level !== '1min') return null;
     const secs = countdownRemaining ?? 0;
     const targetName = scheduleState?.nextTransitionTitle || nextSlot?.title || 'ช่วงถัดไป';
     return `อีก ${formatTimer(secs)} จะเข้าสู่: ${targetName}`;
-  }, [scheduleState, nextSlot, countdownRemaining]);
+  }, [scheduleState, nextSlot, countdownRemaining, willWaitForSongEnd]);
 
   if (!state) {
     return (
@@ -1122,6 +1262,7 @@ export function TvPage() {
                   onAddBatch={handleTvAddBatch}
                   compact
                   targetLabel={selectedQueueKey !== activeQueueKey ? selectedSlotLabel : ''}
+                  siriResetNonce={siriResetNonce}
                 />
 
                 {/* Queue / History Toggle inside TV Drawer */}
@@ -1631,6 +1772,7 @@ export function TvPage() {
 
           {state?.settings?.party?.upNextBannerEnabled !== false &&
             nextSong &&
+            !scheduleState?.waitingForSongEnd &&
             !songPopup &&
             !announcePopup &&
             !welcomeSplash &&
@@ -1997,7 +2139,11 @@ export function TvPage() {
               <button
                 className="btn-secondary"
                 style={{ marginTop: 24 }}
-                onClick={() => setTestCountdown(null)}
+                onClick={() => {
+                  countdownSpeechCleanupRef.current?.();
+                  countdownSpeechCleanupRef.current = null;
+                  setTestCountdown(null);
+                }}
               >
                 ปิดการทดสอบ
               </button>
@@ -2014,6 +2160,7 @@ export function TvPage() {
       <TvSpinWheelOverlay
         spinEvent={activeSpin}
         voiceEnabled={voiceCfg.enabled}
+        voiceOpts={voiceOpts}
         onClose={() => setActiveSpin(null)}
       />
       <TvWrappedOverlay
@@ -2035,7 +2182,6 @@ export function TvPage() {
                 announceCleanupRef.current = null;
                 setAnnouncePopup(null);
                 setAnnounceDucking(false);
-                setSiriDucking(false);
               }}
               aria-label="ปิดประกาศ"
               style={{ position: 'absolute', top: 16, right: 16, width: 36, height: 36 }}
@@ -2087,7 +2233,6 @@ export function TvPage() {
                 popupCleanupRef.current = null;
                 setSongPopup(null);
                 setPopupDucking(false);
-                setSiriDucking(false);
               }}
               aria-label="ปิดป๊อปอัป"
               style={{
@@ -2171,6 +2316,20 @@ export function TvPage() {
       {welcomeSplash && (
         <div className="event-countdown-overlay">
           <FireworksCanvas active={true} intense={true} contained={true} />
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={() => {
+              welcomeCleanupRef.current?.();
+              welcomeCleanupRef.current = null;
+              setWelcomeSplash(null);
+              setActivityPausedForSiri(false);
+            }}
+            aria-label="ปิดหน้าต้อนรับ"
+            style={{ position: 'absolute', top: 20, right: 20, width: 42, height: 42, zIndex: 10 }}
+          >
+            <X size={20} />
+          </button>
           <div style={{ position: 'relative', zIndex: 5, maxWidth: 820 }}>
             <Sparkles size={52} color="var(--champagne-bright)" style={{ marginBottom: 16 }} />
             <div
@@ -2280,7 +2439,11 @@ export function TvPage() {
                 onClick={async () => {
                   const pending = duplicateConfirm;
                   setDuplicateConfirm(null);
-                  await addSong(pending.video, selectedQueueKey, pending.siriMessage);
+                  const res = await addSong(pending.video, selectedQueueKey, pending.siriMessage);
+                  if (res?.ok) {
+                    setSiriResetNonce((n) => n + 1);
+                    showToast(`เพิ่ม "${pending.video.title.slice(0, 22)}..." ลงคิวแล้ว`);
+                  }
                 }}
               >
                 เพิ่มซ้ำเลย
