@@ -10,7 +10,7 @@ function hasYouTubePlaylistParam(val) {
   const s = val.trim();
   if (!looksLikeYouTubeUrl(s)) return false;
   const match = /[?&]list=([A-Za-z0-9_-]{10,64})/i.exec(s);
-  return Boolean(match && !/^RD/i.test(match[1]));
+  return Boolean(match && !/^(RD|WL|LL)/i.test(match[1]));
 }
 
 function extractYouTubeVideoId(val) {
@@ -22,10 +22,6 @@ function extractYouTubeVideoId(val) {
   const pathMatch = /\/(?:live|shorts|embed|v)\/([A-Za-z0-9_-]{11})/i.exec(s);
   if (pathMatch) return pathMatch[1];
   return null;
-}
-
-function hasSingleVideoHint(val) {
-  return Boolean(extractYouTubeVideoId(val));
 }
 
 export function SongSearchBox({
@@ -48,6 +44,7 @@ export function SongSearchBox({
   const [addingPlaylist, setAddingPlaylist] = useState(false);
   const [addedIds, setAddedIds] = useState({});
   const [errorMsg, setErrorMsg] = useState('');
+  const [showYoutubeFallbackLink, setShowYoutubeFallbackLink] = useState(false);
 
   const onAddBatchRef = useRef(onAddBatch);
   onAddBatchRef.current = onAddBatch;
@@ -76,6 +73,10 @@ export function SongSearchBox({
     if (trimmed === lastResolvedQueryRef.current) {
       return;
     }
+
+    setResults([]);
+    lastSearchKeyRef.current = '';
+    setShowYoutubeFallbackLink(false);
 
     let cancelled = false;
     const controller = new AbortController();
@@ -195,6 +196,7 @@ export function SongSearchBox({
     if (!q || looksLikeYouTubeUrl(q)) return;
     if (q.length < 2) {
       setErrorMsg('กรุณาพิมพ์อย่างน้อย 2 ตัวอักษร');
+      setShowYoutubeFallbackLink(false);
       return;
     }
 
@@ -207,6 +209,7 @@ export function SongSearchBox({
 
     setSearching(true);
     setErrorMsg('');
+    setShowYoutubeFallbackLink(false);
     setResolvedVideo(null);
     try {
       const resp = await fetch(
@@ -215,12 +218,14 @@ export function SongSearchBox({
       const data = await resp.json();
       if (!resp.ok) {
         setErrorMsg(data?.error || 'ค้นหา YouTube ไม่สำเร็จ');
+        setShowYoutubeFallbackLink(true);
         return;
       }
       lastSearchKeyRef.current = searchKey;
       setResults(Array.isArray(data.results) ? data.results : []);
     } catch {
       setErrorMsg('ค้นหา YouTube ไม่สำเร็จ');
+      setShowYoutubeFallbackLink(true);
     } finally {
       setSearching(false);
     }
@@ -332,7 +337,7 @@ export function SongSearchBox({
           <p style={{ color: 'var(--crimson)', fontSize: 'var(--text-sm)', margin: 0 }}>
             {errorMsg}
           </p>
-          {query.trim() && !looksLikeYouTubeUrl(query) && (
+          {showYoutubeFallbackLink && query.trim() && !looksLikeYouTubeUrl(query) && (
             <a
               href={`https://m.youtube.com/results?search_query=${encodeURIComponent(query.trim())}`}
               target="_blank"

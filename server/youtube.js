@@ -11,6 +11,7 @@ const PLAYLIST_TTL_MS = 30 * 60 * 1000;
 const DEFAULT_GUARD_CONFIG = {
   minIntervalMs: 1200,
   maxPerMinute: 18,
+  maxPending: 4,
   timeoutMs: 8000,
   baseCooldownMs: 60000,
   maxCooldownMs: 180000,
@@ -19,6 +20,7 @@ const DEFAULT_GUARD_CONFIG = {
 let guardConfig = { ...DEFAULT_GUARD_CONFIG };
 let scrapeTimestamps = [];
 let lastScrapeAt = 0;
+let pendingScrapes = 0;
 let scrapeQueueTail = Promise.resolve();
 let consecutiveScrapeFailures = 0;
 let circuitOpenUntil = 0;
@@ -61,6 +63,7 @@ export function resetYouTubeGuard() {
   guardConfig = { ...DEFAULT_GUARD_CONFIG };
   scrapeTimestamps = [];
   lastScrapeAt = 0;
+  pendingScrapes = 0;
   scrapeQueueTail = Promise.resolve();
   consecutiveScrapeFailures = 0;
   circuitOpenUntil = 0;
@@ -123,63 +126,97 @@ function makePacedError() {
   return err;
 }
 
+function shouldTripCircuitBreaker(err) {
+  if (!err) return true;
+  if (err.statusCode === 400 || err.statusCode === 404) return false;
+  const msg = String(err.message || '');
+  if (/not found|unavailable|private|could not find playlist/i.test(msg)) {
+    return false;
+  }
+  return true;
+}
+
+function decodeHtmlEntities(str) {
+  if (typeof str !== 'string' || !str.includes('&')) return str || '';
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)));
+}
+
 /**
  * Global serialized pacer + sliding-window budget + circuit breaker for yt-search HTML scrapes.
  * Cache hits, official oEmbed, and YOUTUBE_API_KEY lookups bypass this guard.
  */
-export async function runGuardedScrape(scrapeFn) {
+export async function runGuardedScrape(scrapeFn, { tripCircuitOnNotFound = false } = {}) {
   const now = Date.now();
   if (now < circuitOpenUntil) {
     throw makeCooldownError(circuitOpenUntil);
+  }
+  if (pendingScrapes >= guardConfig.maxPending) {
+    throw makePacedError();
   }
   scrapeTimestamps = scrapeTimestamps.filter((t) => now - t < 60000);
   if (scrapeTimestamps.length >= guardConfig.maxPerMinute) {
     throw makePacedError();
   }
 
-  const task = scrapeQueueTail.then(async () => {
-    const tNow = Date.now();
-    if (tNow < circuitOpenUntil) {
-      throw makeCooldownError(circuitOpenUntil);
-    }
-
-    const waitMs = Math.max(0, guardConfig.minIntervalMs - (tNow - lastScrapeAt));
-    if (waitMs > 0) {
-      await new Promise((r) => setTimeout(r, waitMs));
-    }
-
-    const execNow = Date.now();
-    if (execNow < circuitOpenUntil) {
-      throw makeCooldownError(circuitOpenUntil);
-    }
-    scrapeTimestamps = scrapeTimestamps.filter((t) => execNow - t < 60000);
-    if (scrapeTimestamps.length >= guardConfig.maxPerMinute) {
-      throw makePacedError();
-    }
-
-    lastScrapeAt = execNow;
-    scrapeTimestamps.push(execNow);
-
-    try {
-      const result = await runWithTimeout(scrapeFn, guardConfig.timeoutMs);
-      consecutiveScrapeFailures = 0;
-      circuitOpenUntil = 0;
-      return result;
-    } catch (err) {
-      consecutiveScrapeFailures += 1;
-      const backoffMs = Math.min(
-        guardConfig.maxCooldownMs,
-        guardConfig.baseCooldownMs * consecutiveScrapeFailures
-      );
-      circuitOpenUntil = Date.now() + backoffMs;
-      if (err && typeof err === 'object') {
-        err.statusCode = err.statusCode || 503;
-        err.code = err.code || 'YT_COOLDOWN';
-        err.retryAfterSec = Math.max(1, Math.ceil(backoffMs / 1000));
+  pendingScrapes += 1;
+  const task = scrapeQueueTail
+    .then(async () => {
+      const tNow = Date.now();
+      if (tNow < circuitOpenUntil) {
+        throw makeCooldownError(circuitOpenUntil);
       }
-      throw err;
-    }
-  });
+
+      const waitMs = Math.max(0, guardConfig.minIntervalMs - (tNow - lastScrapeAt));
+      if (waitMs > 0) {
+        await new Promise((r) => setTimeout(r, waitMs));
+      }
+
+      const execNow = Date.now();
+      if (execNow < circuitOpenUntil) {
+        throw makeCooldownError(circuitOpenUntil);
+      }
+      scrapeTimestamps = scrapeTimestamps.filter((t) => execNow - t < 60000);
+      if (scrapeTimestamps.length >= guardConfig.maxPerMinute) {
+        throw makePacedError();
+      }
+
+      lastScrapeAt = execNow;
+      scrapeTimestamps.push(execNow);
+
+      try {
+        const result = await runWithTimeout(scrapeFn, guardConfig.timeoutMs);
+        consecutiveScrapeFailures = 0;
+        circuitOpenUntil = 0;
+        return result;
+      } catch (err) {
+        if (tripCircuitOnNotFound || shouldTripCircuitBreaker(err)) {
+          consecutiveScrapeFailures += 1;
+          const backoffMs = Math.min(
+            guardConfig.maxCooldownMs,
+            guardConfig.baseCooldownMs * consecutiveScrapeFailures
+          );
+          circuitOpenUntil = Date.now() + backoffMs;
+          if (err && typeof err === 'object') {
+            err.statusCode = err.statusCode || 503;
+            err.code = err.code || 'YT_COOLDOWN';
+            err.retryAfterSec = Math.max(1, Math.ceil(backoffMs / 1000));
+          }
+        } else if (err && typeof err === 'object') {
+          err.statusCode = err.statusCode || 404;
+        }
+        throw err;
+      }
+    })
+    .finally(() => {
+      pendingScrapes = Math.max(0, pendingScrapes - 1);
+    });
 
   scrapeQueueTail = task.catch(() => {});
   return task;
@@ -217,7 +254,7 @@ export function parseYouTubePlaylistId(input) {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  if (/^(PL|OLAK|UU|FL|LL)[A-Za-z0-9_-]{8,60}$/.test(trimmed)) {
+  if (/^(PL|OLAK|UU|FL)[A-Za-z0-9_-]{8,60}$/.test(trimmed)) {
     return trimmed;
   }
 
@@ -247,7 +284,7 @@ export function parseYouTubePlaylistId(input) {
   }
 
   const listId = url.searchParams.get('list');
-  if (!listId || !PLAYLIST_ID_RE.test(listId) || /^RD/i.test(listId)) {
+  if (!listId || !PLAYLIST_ID_RE.test(listId) || /^(RD|WL|LL)/i.test(listId)) {
     return null;
   }
   return listId;
@@ -349,8 +386,8 @@ export async function searchYouTube(rawQuery, { karaokeOnly = false, limit = 12 
                   `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
                 return {
                   videoId: vid,
-                  title: snippet.title || 'Untitled Video',
-                  channel: snippet.channelTitle || 'YouTube',
+                  title: decodeHtmlEntities(snippet.title) || 'Untitled Video',
+                  channel: decodeHtmlEntities(snippet.channelTitle) || 'YouTube',
                   durationText: '',
                   durationSeconds: 0,
                   thumbnail: thumb,

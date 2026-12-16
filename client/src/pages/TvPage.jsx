@@ -141,6 +141,7 @@ export function TvPage() {
   const reactionTimersRef = useRef(new Set());
   const consecutiveErrorsRef = useRef(0);
   const volumeThrottleRef = useRef(0);
+  const volumeCommitTimerRef = useRef(null);
   const latestRef = useRef({});
   const [draftVolume, setDraftVolume] = useState(null);
 
@@ -179,6 +180,7 @@ export function TvPage() {
       welcomeCleanupRef.current?.();
       announceCleanupRef.current?.();
       if (photoTimerRef.current) clearTimeout(photoTimerRef.current);
+      if (volumeCommitTimerRef.current) clearTimeout(volumeCommitTimerRef.current);
       for (const t of rTimers) clearTimeout(t);
       rTimers.clear();
     };
@@ -872,6 +874,32 @@ export function TvPage() {
     return res;
   };
 
+  const handleVolumeSlide = (val) => {
+    setDraftVolume(val);
+    const now = Date.now();
+    if (now - volumeThrottleRef.current >= 120) {
+      volumeThrottleRef.current = now;
+      sendPlayerCmd('volume', val);
+    }
+    if (volumeCommitTimerRef.current) clearTimeout(volumeCommitTimerRef.current);
+    volumeCommitTimerRef.current = setTimeout(() => {
+      volumeCommitTimerRef.current = null;
+      volumeThrottleRef.current = Date.now();
+      sendPlayerCmd('volume', val);
+      setDraftVolume(null);
+    }, 160);
+  };
+
+  const commitVolumeImmediate = (val) => {
+    if (volumeCommitTimerRef.current) {
+      clearTimeout(volumeCommitTimerRef.current);
+      volumeCommitTimerRef.current = null;
+    }
+    volumeThrottleRef.current = Date.now();
+    setDraftVolume(null);
+    sendPlayerCmd('volume', val);
+  };
+
   const selectedSlotLabel =
     selectedQueueKey === 'freeplay'
       ? 'ตอนนี้ (เล่นอิสระ)'
@@ -959,24 +987,12 @@ export function TvPage() {
                       min={0}
                       max={100}
                       value={draftVolume ?? state.playerState.volume}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setDraftVolume(val);
-                        const now = Date.now();
-                        if (now - volumeThrottleRef.current >= 120) {
-                          volumeThrottleRef.current = now;
-                          sendPlayerCmd('volume', val);
-                        }
-                      }}
-                      onMouseUp={(e) => {
-                        const val = Number(e.currentTarget.value);
-                        setDraftVolume(null);
-                        sendPlayerCmd('volume', val);
-                      }}
-                      onTouchEnd={(e) => {
-                        const val = Number(e.currentTarget.value);
-                        setDraftVolume(null);
-                        sendPlayerCmd('volume', val);
+                      onChange={(e) => handleVolumeSlide(Number(e.target.value))}
+                      onMouseUp={(e) => commitVolumeImmediate(Number(e.currentTarget.value))}
+                      onTouchEnd={(e) => commitVolumeImmediate(Number(e.currentTarget.value))}
+                      onKeyUp={(e) => commitVolumeImmediate(Number(e.currentTarget.value))}
+                      onBlur={(e) => {
+                        if (draftVolume !== null) commitVolumeImmediate(Number(e.currentTarget.value));
                       }}
                       style={{ flex: 1, accentColor: 'var(--champagne)' }}
                     />

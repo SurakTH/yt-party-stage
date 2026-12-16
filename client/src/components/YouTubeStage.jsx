@@ -189,7 +189,7 @@ export function YouTubeStage({
             if (e.data === YT.PlayerState.ENDED && !latest.isLive) {
               clearWatchdog();
               const vid = currentVideoRef.current || latest.videoId;
-              const endKey = `${vid}:${latest.songId || latest.playbackNonce}`;
+              const endKey = `${vid}:${latest.songId}:${latest.playbackNonce}`;
               if (endedKeyRef.current === endKey) return;
               endedKeyRef.current = endKey;
               latest.onEnded?.(vid, latest.songId);

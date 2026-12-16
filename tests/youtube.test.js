@@ -46,6 +46,15 @@ test('parseYouTubePlaylistId extracts valid playlist IDs and ignores RD radio mi
     null
   );
   assert.equal(
+    parseYouTubePlaylistId('https://www.youtube.com/playlist?list=WL'),
+    null
+  );
+  assert.equal(
+    parseYouTubePlaylistId('https://www.youtube.com/playlist?list=LL1234567890abcdef'),
+    null
+  );
+  assert.equal(parseYouTubePlaylistId('LL1234567890abcdef'), null);
+  assert.equal(
     parseYouTubePlaylistId('https://example.com/playlist?list=PL1234567890abcdef'),
     null
   );
@@ -108,8 +117,8 @@ test('searchYouTube uses official YOUTUBE_API_KEY when set and caches results (0
           {
             id: { videoId: '9bZkp7q19f0' },
             snippet: {
-              title: 'Official API Song',
-              channelTitle: 'Official Channel',
+              title: 'Official &amp; Party &#39;Song&#39; &quot;2027&quot;',
+              channelTitle: 'Official &amp; Band',
               liveBroadcastContent: 'none',
             },
           },
@@ -123,7 +132,8 @@ test('searchYouTube uses official YOUTUBE_API_KEY when set and caches results (0
     const res1 = await searchYouTube('test song', { limit: 5 });
     assert.equal(res1.length, 1);
     assert.equal(res1[0].videoId, '9bZkp7q19f0');
-    assert.equal(res1[0].title, 'Official API Song');
+    assert.equal(res1[0].title, 'Official & Party \'Song\' "2027"');
+    assert.equal(res1[0].channel, 'Official & Band');
     assert.equal(fetchCalls, 1);
 
     const res2 = await searchYouTube('test song', { limit: 5 });
@@ -179,6 +189,39 @@ test('runGuardedScrape enforces global pacer budget and circuit breaker cooldown
       () => runGuardedScrape(async () => 'blocked'),
       (err) => err?.statusCode === 503 && err?.code === 'YT_COOLDOWN'
     );
+
+    // 404 / private playlist errors must NOT trip the global circuit breaker
+    resetYouTubeGuard();
+    configureYouTubeGuard({
+      minIntervalMs: 5,
+      maxPerMinute: 10,
+      maxPending: 2,
+      timeoutMs: 1000,
+      baseCooldownMs: 2000,
+    });
+    await assert.rejects(
+      () =>
+        runGuardedScrape(async () => {
+          throw new Error('Could not find playlist');
+        }),
+      (err) => err?.statusCode === 404
+    );
+    assert.equal(getYouTubeGuardStatus().cooldownRemainingSec, 0);
+
+    // maxPending rejects burst overflow immediately with 429 YT_PACED
+    let releaseSlow;
+    const slowGate = new Promise((resolve) => {
+      releaseSlow = resolve;
+    });
+    const p1 = runGuardedScrape(() => slowGate);
+    const p2 = runGuardedScrape(async () => 'queued');
+    await assert.rejects(
+      () => runGuardedScrape(async () => 'overflow'),
+      (err) => err?.statusCode === 429 && err?.code === 'YT_PACED'
+    );
+    releaseSlow('done');
+    assert.equal(await p1, 'done');
+    assert.equal(await p2, 'queued');
   } finally {
     clearYouTubeCaches();
   }

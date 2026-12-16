@@ -17,15 +17,22 @@ fi
 
 if [ ! -d "node_modules" ]; then
   echo "[1/3] กำลังติดตั้งแพ็กเกจหลัก (ครั้งแรกครั้งเดียว)..."
-  npm install
+  npm install --no-fund
 fi
 
 if [ ! -d "client/node_modules" ]; then
   echo "[2/3] กำลังติดตั้งแพ็กเกจหน้าเว็บ (ครั้งแรกครั้งเดียว)..."
-  npm --prefix client install
+  npm --prefix client install --no-fund
 fi
 
-if [ ! -d "client/dist" ]; then
+NEEDS_BUILD=0
+if [ ! -f "client/dist/index.html" ]; then
+  NEEDS_BUILD=1
+elif [ -n "$(find client/src client/index.html client/package.json -newer client/dist/index.html 2>/dev/null | head -n 1)" ]; then
+  NEEDS_BUILD=1
+fi
+
+if [ "$NEEDS_BUILD" -eq 1 ]; then
   echo "[3/3] กำลังสร้างหน้าเว็บพร้อมใช้งาน..."
   npm run build
 fi
