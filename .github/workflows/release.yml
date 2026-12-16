@@ -217,3 +217,21 @@ jobs:
           else
             gh release create "$TAG_NAME" release-assets/* --title "Party Karaoke ${TAG_NAME}" --notes-file /tmp/release-notes.md
           fi
+
+      - name: Update Homebrew Cask on main
+        continue-on-error: true
+        env:
+          VERSION: ${{ needs.verify-core.outputs.version }}
+        run: |
+          git fetch origin main
+          git checkout -B main origin/main
+          node scripts/update-homebrew-cask.mjs \
+            --version "${VERSION}" \
+            --checksum-file release-assets/SHA256SUMS-macos.txt
+          if ! git diff --quiet Casks/party-karaoke.rb; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Casks/party-karaoke.rb
+            git commit -m "chore(homebrew): update party-karaoke cask to v${VERSION} [skip ci]"
+            git push origin main
+          fi

@@ -2,6 +2,13 @@
 
 แอป macOS แบบ Native SwiftUI (`Party Karaoke.app`) ที่ทำหน้าที่เป็น **ตัวควบคุม (Controller + Menu Bar)** และพก Node.js runtime (`arm64`) + Engine ของ `yt-party-stage` มาครบจบใน `.app` เดียว
 
+- **ติดตั้งผ่าน Homebrew (ตัวเลือกเสริม):**
+  ```bash
+  brew tap SurakTH/yt-party-stage https://github.com/SurakTH/yt-party-stage
+  brew install --cask party-karaoke
+  # อัปเดตเวอร์ชันใหม่: brew upgrade --cask party-karaoke
+  ```
+
 ---
 
 ## 1. ขอบเขตโค้ด & สถาปัตยกรรม
