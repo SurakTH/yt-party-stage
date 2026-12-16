@@ -1037,3 +1037,92 @@ test('Audit hardening: YouTube rate limiter returns 429, Auto-DJ auto-starts whe
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Controller contract: /api/controller/status, KARAOKE_DATA_DIR/DATA_FILE_PATH, and EADDRINUSE rejection', async () => {
+  const prevDataDir = process.env.KARAOKE_DATA_DIR;
+  const prevDataFile = process.env.DATA_FILE_PATH;
+
+  const tempDir1 = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-env-dir-'));
+  const tempDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-env-file-'));
+
+  let srv1 = null;
+  let srv2 = null;
+  let srvConflict = null;
+  let client = null;
+
+  try {
+    // 1. KARAOKE_DATA_DIR redirects state.json & uploads/
+    delete process.env.DATA_FILE_PATH;
+    process.env.KARAOKE_DATA_DIR = tempDir1;
+
+    srv1 = createKaraokeServer({ port: 0, startTicker: false, trustLocalhost: true });
+    const { port: port1 } = await srv1.start();
+    const baseUrl1 = `http://127.0.0.1:${port1}`;
+
+    assert.equal(fs.existsSync(path.join(tempDir1, 'state.json')), true);
+    assert.equal(fs.existsSync(path.join(tempDir1, 'uploads')), true);
+
+    // 2. /api/controller/status returns stable schemaVersion 1 contract and reflects live queue
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')
+    );
+    const statusBefore = await (await fetch(`${baseUrl1}/api/controller/status`)).json();
+    assert.equal(statusBefore.ok, true);
+    assert.equal(statusBefore.schemaVersion, 1);
+    assert.equal(statusBefore.appVersion, pkg.version);
+    assert.equal(statusBefore.port, port1);
+    assert.equal(statusBefore.urls.tv, `http://localhost:${port1}/tv`);
+    assert.equal(statusBefore.urls.remote, `http://localhost:${port1}/`);
+    assert.equal(typeof statusBefore.urls.lan, 'string');
+    assert.equal(statusBefore.summary.queueCount, 0);
+    assert.equal(statusBefore.summary.nowPlayingTitle, null);
+
+    client = createClient(baseUrl1, { transports: ['websocket'] });
+    await new Promise((r) => client.on('connect', r));
+    await emitWithAck(client, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Controller Test Song',
+      singerName: 'Tester',
+      clientId: 'ctrl-test',
+    });
+    await emitWithAck(client, 'queue:add', {
+      videoId: 'kJQP7kiw5Fk',
+      title: 'Queued Song Two',
+      singerName: 'Tester',
+      clientId: 'ctrl-test',
+    });
+
+    const statusAfter = await (await fetch(`${baseUrl1}/api/controller/status`)).json();
+    assert.equal(statusAfter.summary.nowPlayingTitle, 'Controller Test Song');
+    assert.equal(statusAfter.summary.queueCount, 1);
+
+    // 3. Port conflict rejects cleanly with EADDRINUSE
+    srvConflict = createKaraokeServer({
+      port: port1,
+      dataFilePath: path.join(tempDir2, 'conflict.json'),
+      startTicker: false,
+    });
+    await assert.rejects(() => srvConflict.start(), (err) => err?.code === 'EADDRINUSE');
+
+    // 4. DATA_FILE_PATH takes precedence over KARAOKE_DATA_DIR
+    const customStatePath = path.join(tempDir2, 'custom-state.json');
+    process.env.DATA_FILE_PATH = customStatePath;
+    srv2 = createKaraokeServer({ port: 0, startTicker: false });
+    await srv2.start();
+    assert.equal(fs.existsSync(customStatePath), true);
+  } finally {
+    if (client) client.disconnect();
+    if (srvConflict) await srvConflict.close().catch(() => {});
+    if (srv2) await srv2.close();
+    if (srv1) await srv1.close();
+
+    if (prevDataDir === undefined) delete process.env.KARAOKE_DATA_DIR;
+    else process.env.KARAOKE_DATA_DIR = prevDataDir;
+
+    if (prevDataFile === undefined) delete process.env.DATA_FILE_PATH;
+    else process.env.DATA_FILE_PATH = prevDataFile;
+
+    fs.rmSync(tempDir1, { recursive: true, force: true });
+    fs.rmSync(tempDir2, { recursive: true, force: true });
+  }
+});
