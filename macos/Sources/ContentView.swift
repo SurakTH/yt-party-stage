@@ -13,21 +13,26 @@ struct ContentView: View {
     @ObservedObject var ui: ContentUIState
 
     var body: some View {
-        VStack(spacing: 14) {
-            headerSection
-            heroControlCard
+        ScrollView {
+            VStack(spacing: 14) {
+                headerSection
+                heroControlCard
 
-            if manager.phase.isRunning {
-                quickLaunchRow
-                qrConnectionCard
-                liveStatusStrip
+                if manager.phase.isRunning {
+                    quickLaunchRow
+                    qrConnectionCard
+                    liveStatusStrip
+                } else {
+                    quickGuideCard
+                }
+
+                preventSleepBar
+                footerLogSection
             }
-
-            preventSleepBar
-            footerLogSection
+            .padding(18)
+            .frame(minWidth: 470, maxWidth: 580)
         }
-        .padding(18)
-        .frame(minWidth: 470, maxWidth: 580)
+        .frame(minWidth: 480, minHeight: 500)
         .sheet(item: $ui.activeSettings) { settingsUI in
             SettingsView(manager: manager, ui: settingsUI, onClose: { ui.activeSettings = nil })
         }
@@ -142,6 +147,46 @@ struct ContentView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
         )
+    }
+
+    private var quickGuideCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("วิธีใช้งานด่วน (3 ขั้นตอน)", systemImage: "sparkles")
+                .font(.subheadline.weight(.semibold))
+
+            VStack(alignment: .leading, spacing: 6) {
+                guideStepRow(number: "1", text: "กดปุ่ม \"เริ่มเซิร์ฟเวอร์\" ด้านบนเพื่อเปิดระบบคาราโอเกะ")
+                guideStepRow(number: "2", text: "หน้าจอทีวี (/tv) จะเปิดใน Browser หลักอัตโนมัติ (รองรับ YouTube Premium)")
+                guideStepRow(number: "3", text: "ให้เพื่อนสแกน QR Code จากมือถือเพื่อค้นหาและจองคิวเพลง")
+            }
+
+            Text("ปิดหน้าต่าง (✕) ขณะเซิร์ฟเวอร์ทำงานได้ — แอปจะยังวิ่งต่อบนแถบเมนูด้านบนขวา")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+    }
+
+    private func guideStepRow(number: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(number)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 18, height: 18)
+                .background(Color.accentColor)
+                .clipShape(Circle())
+            Text(text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var quickLaunchRow: some View {

@@ -37,13 +37,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard manager.phase.isRunning else {
+            return .terminateNow
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "เซิร์ฟเวอร์คาราโอเกะกำลังทำงานอยู่"
+        alert.informativeText = "หากออกจากแอปตอนนี้ หน้าจอทีวีและมือถือของเพื่อนจะหลุดการเชื่อมต่อ ต้องการหยุดเซิร์ฟเวอร์และออกจาก Party Karaoke ใช่ไหม?"
+        alert.addButton(withTitle: "หยุดและออกจากแอป")
+        let cancelBtn = alert.addButton(withTitle: "ยกเลิก")
+        cancelBtn.keyEquivalent = "\u{1b}"
+
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         manager.stopServerSyncForQuit()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        // Hide window instead of quitting so the karaoke server stays alive in the Menu Bar
-        sender.orderOut(nil)
+        if manager.phase.isRunning || manager.phase == .starting {
+            // Hide window instead of quitting so the karaoke server stays alive in the Menu Bar
+            sender.orderOut(nil)
+            return false
+        }
+        NSApp.terminate(nil)
         return false
     }
 

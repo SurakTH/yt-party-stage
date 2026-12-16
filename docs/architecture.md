@@ -65,7 +65,14 @@ karaoke/
 │       └── styles/
 │           └── theme.css                  # 3-theme design tokens (newyear / neon / birthday)
 ├── tests/
-│   └── party.test.js            # Node native test runner (25 automated tests)
+│   └── api.test.js              # Node native test runner (26 automated tests)
+├── scripts/
+│   ├── version-bump.mjs         # ซิงก์เลขเวอร์ชัน package.json + client/package.json
+│   └── release-check.mjs        # ตรวจสอบเวอร์ชัน, CHANGELOG และรัน npm test ก่อน tag
+├── macos/                       # Native SwiftUI macOS Controller App (ไม่ปนกับ Core)
+│   ├── Sources/                 # ContentView, SettingsView, ServerManager, Models, AppDelegate
+│   ├── Resources/Info.plist
+│   └── scripts/                 # build-macos.sh + generate-icon.swift
 └── docs/
     ├── screenshots/             # 7 sanitized real PNG screenshots
     ├── user-guide.md
@@ -80,6 +87,7 @@ karaoke/
 | Method | Path | คำอธิบาย |
 | :--- | :--- | :--- |
 | `GET` | `/api/state` | คืนค่า Public State ปัจจุบัน (คัด `hostPin` ออกเสมอ) |
+| `GET` | `/api/controller/status` | สัญญามาตรฐานสำหรับ Desktop Controller (`schemaVersion: 1`, `appVersion`, `urls`, `summary`) + รองรับ `KARAOKE_DATA_DIR` / `DATA_FILE_PATH` |
 | `GET` | `/api/search?q=...&karaoke=0\|1` | ค้นหาวิดีโอ YouTube ผ่าน Global Scrape Guard หรือ `YOUTUBE_API_KEY` (มี Per-IP Rate Limit `429`) |
 | `POST` | `/api/resolve-url` | แปลงลิงก์/ID YouTube เป็น metadata วิดีโอ (เรียก `oEmbed` ก่อนเสมอ) |
 | `POST` | `/api/resolve-playlist` | ดึงรายการวิดีโอจากลิงก์ YouTube Playlist (สูงสุด 25 เพลง, ปฏิเสธ `RD`/`WL`/`LL`) |
