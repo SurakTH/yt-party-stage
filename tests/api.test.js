@@ -987,6 +987,49 @@ test('Audit hardening: YouTube rate limiter returns 429, Auto-DJ auto-starts whe
     });
     assert.equal(srv.store.state.playerState.isPlaying, true);
     assert.ok(srv.store.state.playerState.playbackNonce > nonceBefore);
+
+    // 6. Caption (CC) controls are Host-only, never bump playbackNonce, and tv:caption-tracks broadcasts sanitized tracks
+    const capNonceBefore = srv.store.state.playerState.playbackNonce;
+    const guestCapBlocked = await emitWithAck(guest, 'player:command', {
+      command: 'captions',
+      value: { enabled: true, lang: 'en' },
+    });
+    assert.equal(guestCapBlocked.ok, false);
+
+    const hostCapOk = await emitWithAck(guest, 'player:command', {
+      pin: '1234',
+      command: 'captions',
+      value: { enabled: true, lang: 'en' },
+    });
+    assert.equal(hostCapOk.ok, true);
+    assert.equal(srv.store.state.playerState.captionsEnabled, true);
+    assert.equal(srv.store.state.playerState.captionLang, 'en');
+    assert.equal(srv.store.state.playerState.playbackNonce, capNonceBefore);
+
+    // Invalid lang code is ignored safely
+    await emitWithAck(guest, 'player:command', {
+      pin: '1234',
+      command: 'captions',
+      value: { enabled: false, lang: 'invalid<script>' },
+    });
+    assert.equal(srv.store.state.playerState.captionsEnabled, false);
+    assert.equal(srv.store.state.playerState.captionLang, 'en');
+
+    const trackPayloads = [];
+    guest.on('player:caption-tracks', (d) => trackPayloads.push(d));
+    tv.emit('tv:caption-tracks', {
+      videoId: 'dQw4w9WgXcQ',
+      tracks: [
+        { languageCode: 'th', displayName: 'ไทย' },
+        { languageCode: 'en', displayName: 'English' },
+        { languageCode: 'bad!code', displayName: 'Bad' },
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.ok(trackPayloads.length >= 1);
+    const lastTracks = trackPayloads[trackPayloads.length - 1];
+    assert.equal(lastTracks.videoId, 'dQw4w9WgXcQ');
+    assert.equal(lastTracks.tracks.length, 2);
   } finally {
     tv.disconnect();
     guest.disconnect();

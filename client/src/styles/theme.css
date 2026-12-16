@@ -885,6 +885,76 @@ a:focus-visible {
   animation: polaroidPopIn 320ms var(--ease-out) forwards;
 }
 
+/* iOS-Style Floating Caption Menu Popover */
+@keyframes captionPopoverIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.caption-menu-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.caption-popover {
+  position: absolute;
+  z-index: 75;
+  min-width: 224px;
+  max-width: min(280px, 86vw);
+  border-radius: 20px;
+  background: var(--surface-card-grad);
+  border: 1px solid var(--border-gold);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72), 0 0 24px var(--accent-soft);
+  backdrop-filter: blur(18px);
+  padding: 8px;
+  animation: captionPopoverIn 160ms var(--ease-out);
+}
+.caption-popover.open-up {
+  bottom: calc(100% + 8px);
+  right: 0;
+}
+.caption-popover.open-down {
+  top: calc(100% + 8px);
+  left: 0;
+}
+
+.caption-popover-list {
+  max-height: 250px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.caption-popover-item {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  color: var(--text-ivory);
+  font-size: var(--text-body);
+  font-weight: 500;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.caption-popover-item:hover {
+  background: var(--accent-soft);
+}
+.caption-popover-item.active {
+  background: var(--accent-soft);
+  color: var(--champagne-bright);
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

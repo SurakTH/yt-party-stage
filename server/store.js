@@ -153,6 +153,8 @@ export function createDefaultState() {
       tvConnected: false,
       lastError: null,
       playbackNonce: 0,
+      captionsEnabled: false,
+      captionLang: 'th',
     },
     schedule: getNewYearPreset(),
     scheduleRuntime: {

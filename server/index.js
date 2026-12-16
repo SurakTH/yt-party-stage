@@ -218,6 +218,10 @@ export function createKaraokeServer(options = {}) {
     duration: 0,
     isLiveStream: false,
   };
+  let lastCaptionTracks = {
+    videoId: '',
+    tracks: [],
+  };
   let seekNonce = 0;
   const reactionCooldownMap = new Map();
   const ALLOWED_EMOJIS = new Set(['🔥', '👏', '❤️', '🎉', '🎤']);
@@ -316,6 +320,10 @@ export function createKaraokeServer(options = {}) {
       isLiveStream: false,
     };
     io.emit('player:progress', lastPlayerProgress);
+    if (lastCaptionTracks.videoId !== (next?.videoId || '')) {
+      lastCaptionTracks = { videoId: next?.videoId || '', tracks: [] };
+      io.emit('player:caption-tracks', lastCaptionTracks);
+    }
     store.save();
   }
 
@@ -324,16 +332,21 @@ export function createKaraokeServer(options = {}) {
     const nextKey = getActiveQueueKey(nextEval);
 
     if (nextEval.effectiveMode === 'youtube_live') {
+      const liveVid = nextEval.activeSlot?.youtubeVideoId || '';
       store.state.playerState.isPlaying = true;
       store.state.playerState.lastError = null;
       store.state.playerState.playbackNonce += 1;
       lastPlayerProgress = {
-        videoId: nextEval.activeSlot?.youtubeVideoId || '',
+        videoId: liveVid,
         currentTime: 0,
         duration: 0,
         isLiveStream: false,
       };
       io.emit('player:progress', lastPlayerProgress);
+      if (lastCaptionTracks.videoId !== liveVid) {
+        lastCaptionTracks = { videoId: liveVid, tracks: [] };
+        io.emit('player:caption-tracks', lastCaptionTracks);
+      }
       return;
     }
 
@@ -565,6 +578,7 @@ export function createKaraokeServer(options = {}) {
     });
     socket.emit('state:update', buildPublicState());
     socket.emit('player:progress', lastPlayerProgress);
+    socket.emit('player:caption-tracks', lastCaptionTracks);
 
     socket.on('tv:register', () => {
       tvSocketIds.add(socket.id);
@@ -608,6 +622,29 @@ export function createKaraokeServer(options = {}) {
         isLiveStream: Boolean(payload.isLiveStream),
       };
       io.emit('player:progress', lastPlayerProgress);
+    });
+
+    socket.on('tv:caption-tracks', (payload = {}) => {
+      if (!tvSocketIds.has(socket.id)) return;
+      const videoId = sanitizeText(payload.videoId, 20);
+      const rawTracks = Array.isArray(payload.tracks) ? payload.tracks : [];
+      const seen = new Set();
+      const tracks = [];
+      for (const t of rawTracks) {
+        if (!t || typeof t !== 'object') continue;
+        const languageCode = sanitizeText(t.languageCode, 16);
+        if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(languageCode)) continue;
+        const lower = languageCode.toLowerCase();
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+        tracks.push({
+          languageCode,
+          displayName: sanitizeText(t.displayName, 40) || languageCode,
+        });
+        if (tracks.length >= 20) break;
+      }
+      lastCaptionTracks = { videoId, tracks };
+      io.emit('player:caption-tracks', lastCaptionTracks);
     });
 
     socket.on('tv:song-ended', (payload = {}) => {
@@ -1231,6 +1268,20 @@ export function createKaraokeServer(options = {}) {
               ? payload.value
               : !store.state.playerState.showQrOnTv;
           break;
+        case 'captions': {
+          const val =
+            payload.value && typeof payload.value === 'object' ? payload.value : {};
+          if (typeof val.enabled === 'boolean') {
+            store.state.playerState.captionsEnabled = val.enabled;
+          }
+          if (
+            typeof val.lang === 'string' &&
+            /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/i.test(val.lang.trim())
+          ) {
+            store.state.playerState.captionLang = val.lang.trim();
+          }
+          break;
+        }
         default:
           return ack?.({ ok: false, error: 'ไม่รู้จักคำสั่งควบคุม' });
       }

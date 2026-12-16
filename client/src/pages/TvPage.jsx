@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { ActivitySelector } from '../components/ActivitySelector.jsx';
 import { AnnounceModal } from '../components/AnnounceModal.jsx';
+import { CaptionMenuButton } from '../components/CaptionMenuButton.jsx';
 import { FireworksCanvas } from '../components/FireworksCanvas.jsx';
 import { PartyPhotoOverlay } from '../components/PartyPhotoOverlay.jsx';
 import { PartyReactionsOverlay } from '../components/PartyReactionsOverlay.jsx';
@@ -89,7 +90,9 @@ export function TvPage() {
     emitTvSongError,
     emitTvToggleQr,
     emitTvProgress,
+    emitTvCaptionTracks,
     playerProgress,
+    captionTracks,
     seekCommand,
     announceEvent,
     clearAnnounceEvent,
@@ -160,6 +163,8 @@ export function TvPage() {
   const history = state?.history || [];
   const nextSong = activeQueue[0] || null;
   const showQrOnTv = Boolean(state?.playerState?.showQrOnTv);
+  const captionsEnabled = Boolean(state?.playerState?.captionsEnabled);
+  const captionLang = state?.playerState?.captionLang || 'th';
   const joinUrl = state?.network?.activeUrl || window.location.origin;
 
   const voiceCfg = state?.settings?.voice || {
@@ -1027,6 +1032,22 @@ export function TvPage() {
                     onSeekLive={() => sendPlayerCmd('seek-live')}
                     showToast={showToast}
                   />
+
+                  <div style={{ marginTop: 10 }}>
+                    <CaptionMenuButton
+                      enabled={captionsEnabled}
+                      lang={captionLang}
+                      videoTracks={
+                        activeControlMedia?.videoId &&
+                        captionTracks?.videoId === activeControlMedia.videoId
+                          ? captionTracks.tracks
+                          : []
+                      }
+                      openUp={true}
+                      onChange={(val) => sendPlayerCmd('captions', val)}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
                 </div>
 
                 {/* Activity Selector for Pre-Queueing */}
@@ -1414,10 +1435,13 @@ export function TvPage() {
               ducked={siriDucking || popupDucking || announceDucking || Boolean(activeSpin)}
               playbackNonce={state.playerState.playbackNonce}
               isLive={true}
+              captionsEnabled={captionsEnabled}
+              captionLang={captionLang}
               seekCommand={seekCommand}
               onProgress={({ videoId, currentTime, duration, isLiveStream }) =>
                 emitTvProgress(videoId, currentTime, duration, isLiveStream)
               }
+              onCaptionTracks={emitTvCaptionTracks}
               onPlaying={() => {
                 consecutiveErrorsRef.current = 0;
               }}
@@ -1529,10 +1553,13 @@ export function TvPage() {
             ducked={siriDucking || popupDucking || announceDucking || Boolean(activeSpin)}
             playbackNonce={state.playerState.playbackNonce}
             isLive={false}
+            captionsEnabled={captionsEnabled}
+            captionLang={captionLang}
             seekCommand={seekCommand}
             onProgress={({ videoId, currentTime, duration, isLiveStream }) =>
               emitTvProgress(videoId, currentTime, duration, isLiveStream)
             }
+            onCaptionTracks={emitTvCaptionTracks}
             onPlaying={() => {
               consecutiveErrorsRef.current = 0;
             }}

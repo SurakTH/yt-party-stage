@@ -40,8 +40,11 @@ export function YouTubeStage({
   ducked = false,
   playbackNonce = 0,
   isLive = false,
+  captionsEnabled = false,
+  captionLang = 'th',
   seekCommand = null,
   onProgress,
+  onCaptionTracks,
   onPlaying,
   onEnded,
   onError,
@@ -53,8 +56,11 @@ export function YouTubeStage({
   const currentNonceRef = useRef(playbackNonce);
   const watchdogRef = useRef(null);
   const retryTimerRef = useRef(null);
+  const captionSyncTimerRef = useRef(null);
+  const captionModuleTimerRef = useRef(null);
   const lastSeekNonceRef = useRef(0);
   const endedKeyRef = useRef('');
+  const lastSentTracksKeyRef = useRef('');
   const lastSentProgressRef = useRef({ videoId: '', sec: -1, dur: -1 });
   const latestPropsRef = useRef({
     videoId,
@@ -64,7 +70,10 @@ export function YouTubeStage({
     ducked,
     playbackNonce,
     isLive,
+    captionsEnabled,
+    captionLang,
     onProgress,
+    onCaptionTracks,
     onPlaying,
     onEnded,
     onError,
@@ -78,13 +87,68 @@ export function YouTubeStage({
     ducked,
     playbackNonce,
     isLive,
+    captionsEnabled,
+    captionLang,
     onProgress,
+    onCaptionTracks,
     onPlaying,
     onEnded,
     onError,
   };
 
   const [needsUnmute, setNeedsUnmute] = useState(false);
+
+  function syncCaptionsWithPlayer(player, enabled, lang) {
+    if (!player) return;
+    try {
+      const rawList = player.getOption?.('captions', 'tracklist');
+      if (Array.isArray(rawList) && currentVideoRef.current) {
+        const seen = new Set();
+        const tracks = [];
+        for (const t of rawList) {
+          const code = typeof t?.languageCode === 'string' ? t.languageCode.trim() : '';
+          if (!code || seen.has(code.toLowerCase())) continue;
+          seen.add(code.toLowerCase());
+          tracks.push({
+            languageCode: code,
+            displayName: String(t.displayName || t.languageName || code).slice(0, 40),
+          });
+        }
+        const key = `${currentVideoRef.current}|${tracks.map((t) => t.languageCode).join(',')}`;
+        if (key !== lastSentTracksKeyRef.current) {
+          lastSentTracksKeyRef.current = key;
+          latestPropsRef.current.onCaptionTracks?.(currentVideoRef.current, tracks);
+        }
+      }
+
+      if (!enabled) {
+        player.setOption?.('captions', 'track', {});
+        player.unloadModule?.('captions');
+        return;
+      }
+
+      player.loadModule?.('captions');
+      const targetLang = String(lang || 'th').trim() || 'th';
+      const lower = targetLang.toLowerCase();
+      let targetTrack = { languageCode: targetLang };
+      if (Array.isArray(rawList) && rawList.length > 0) {
+        const exact = rawList.find(
+          (t) => String(t?.languageCode || '').toLowerCase() === lower
+        );
+        const prefix =
+          exact ||
+          rawList.find((t) =>
+            String(t?.languageCode || '')
+              .toLowerCase()
+              .startsWith(`${lower}-`)
+          );
+        if (prefix) targetTrack = prefix;
+      }
+      player.setOption?.('captions', 'track', targetTrack);
+    } catch {
+      // Never break playback if a video has no captions module
+    }
+  }
 
   function clearWatchdog() {
     if (retryTimerRef.current) {
@@ -161,6 +225,8 @@ export function YouTubeStage({
           modestbranding: 1,
           playsinline: 1,
           iv_load_policy: 3,
+          cc_load_policy: latestPropsRef.current.captionsEnabled ? 1 : 0,
+          cc_lang_pref: latestPropsRef.current.captionLang || 'th',
           origin: window.location.origin,
         },
         events: {
@@ -197,6 +263,12 @@ export function YouTubeStage({
             if (e.data === YT.PlayerState.PLAYING) {
               clearWatchdog();
               latest.onPlaying?.();
+              syncCaptionsWithPlayer(e.target, latest.captionsEnabled, latest.captionLang);
+              if (captionSyncTimerRef.current) clearTimeout(captionSyncTimerRef.current);
+              captionSyncTimerRef.current = setTimeout(() => {
+                const cur = latestPropsRef.current;
+                syncCaptionsWithPlayer(e.target, cur.captionsEnabled, cur.captionLang);
+              }, 1200);
               try {
                 if (!e.target.isMuted?.()) {
                   tabAutoplayUnlocked = true;
@@ -214,6 +286,15 @@ export function YouTubeStage({
               endedKeyRef.current = endKey;
               latest.onEnded?.(vid, latest.songId);
             }
+          },
+          onApiChange: () => {
+            if (destroyed || !playerRef.current) return;
+            const latest = latestPropsRef.current;
+            syncCaptionsWithPlayer(
+              playerRef.current,
+              latest.captionsEnabled,
+              latest.captionLang
+            );
           },
           onError: (e) => {
             if (destroyed) return;
@@ -233,6 +314,8 @@ export function YouTubeStage({
       destroyed = true;
       readyRef.current = false;
       clearWatchdog();
+      if (captionSyncTimerRef.current) clearTimeout(captionSyncTimerRef.current);
+      if (captionModuleTimerRef.current) clearTimeout(captionModuleTimerRef.current);
       try {
         playerRef.current?.destroy();
       } catch {
@@ -289,6 +372,23 @@ export function YouTubeStage({
       // ignore
     }
   }, [volume, ducked]);
+
+  // Sync captions (CC on/off & language) without reloading the video
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || !readyRef.current) return;
+    syncCaptionsWithPlayer(player, captionsEnabled, captionLang);
+    if (captionModuleTimerRef.current) {
+      clearTimeout(captionModuleTimerRef.current);
+      captionModuleTimerRef.current = null;
+    }
+    if (captionsEnabled) {
+      captionModuleTimerRef.current = setTimeout(() => {
+        captionModuleTimerRef.current = null;
+        syncCaptionsWithPlayer(player, captionsEnabled, captionLang);
+      }, 180);
+    }
+  }, [captionsEnabled, captionLang]);
 
   // Report currentTime/duration/isLiveStream once per second (only when changed)
   useEffect(() => {

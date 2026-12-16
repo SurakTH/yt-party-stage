@@ -26,6 +26,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     isLiveStream: false,
   });
   const [seekCommand, setSeekCommand] = useState(null);
+  const [captionTracks, setCaptionTracks] = useState({ videoId: '', tracks: [] });
   const [announceEvent, setAnnounceEvent] = useState(null);
   const [reactionEvent, setReactionEvent] = useState(null);
   const [spinWheelEvent, setSpinWheelEvent] = useState(null);
@@ -115,6 +116,15 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     socket.on('player:seek', (cmd) => {
       if (cmd && typeof cmd === 'object') {
         setSeekCommand(cmd);
+      }
+    });
+
+    socket.on('player:caption-tracks', (data) => {
+      if (data && typeof data === 'object') {
+        setCaptionTracks({
+          videoId: data.videoId || '',
+          tracks: Array.isArray(data.tracks) ? data.tracks : [],
+        });
       }
     });
 
@@ -362,6 +372,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     []
   );
 
+  const emitTvCaptionTracks = useCallback((videoId, tracks) => {
+    socketRef.current?.emit('tv:caption-tracks', { videoId, tracks });
+  }, []);
+
   const clearTestCountdownEvent = useCallback(() => {
     setTestCountdownEvent(null);
   }, []);
@@ -491,7 +505,9 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     emitTvSongError,
     emitTvToggleQr,
     emitTvProgress,
+    emitTvCaptionTracks,
     playerProgress,
+    captionTracks,
     seekCommand,
     announceEvent,
     clearAnnounceEvent,

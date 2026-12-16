@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { ActivitySelector } from '../components/ActivitySelector.jsx';
 import { AnnounceModal } from '../components/AnnounceModal.jsx';
+import { CaptionMenuButton } from '../components/CaptionMenuButton.jsx';
 import { CheerSheet } from '../components/CheerSheet.jsx';
 import { PlaybackSeekControls } from '../components/PlaybackSeekControls.jsx';
 import { SchedulePanel } from '../components/SchedulePanel.jsx';
@@ -77,6 +78,7 @@ export function RemotePage({ defaultTab = 'search' }) {
     updateSettings,
     triggerTestCountdown,
     playerProgress,
+    captionTracks,
     sendAnnouncement,
     sendReaction,
     clearHistory,
@@ -159,6 +161,8 @@ export function RemotePage({ defaultTab = 'search' }) {
   const nowPlaying = state?.nowPlaying || null;
   const activeSlot = scheduleState?.activeSlot || null;
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
+  const captionsEnabled = Boolean(state?.playerState?.captionsEnabled);
+  const captionLang = state?.playerState?.captionLang || 'th';
   const activeControlMedia =
     effectiveMode === 'youtube_live' && activeSlot?.youtubeVideoId
       ? {
@@ -990,11 +994,8 @@ export function RemotePage({ defaultTab = 'search' }) {
 
                 <div
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns:
-                      activeControlMedia && !playerProgress?.isLiveStream
-                        ? '1fr 1fr'
-                        : '1fr',
+                    display: 'flex',
+                    flexWrap: 'wrap',
                     gap: 8,
                     marginTop: 12,
                   }}
@@ -1002,17 +1003,30 @@ export function RemotePage({ defaultTab = 'search' }) {
                   <button
                     type="button"
                     className={state?.playerState?.showQrOnTv ? 'btn-primary' : 'btn-secondary'}
-                    style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+                    style={{ flex: '1 1 110px', minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
                     onClick={() => sendPlayerCmd('toggle-qr')}
                   >
                     <QrCode size={15} />
-                    {state?.playerState?.showQrOnTv ? 'ซ่อน QR บนทีวี' : 'แสดง QR บนทีวี'}
+                    {state?.playerState?.showQrOnTv ? 'ซ่อน QR' : 'แสดง QR'}
                   </button>
+                  <CaptionMenuButton
+                    enabled={captionsEnabled}
+                    lang={captionLang}
+                    videoTracks={
+                      activeControlMedia?.videoId &&
+                      captionTracks?.videoId === activeControlMedia.videoId
+                        ? captionTracks.tracks
+                        : []
+                    }
+                    openUp={true}
+                    onChange={(val) => sendPlayerCmd('captions', val)}
+                    style={{ flex: '1 1 110px' }}
+                  />
                   {activeControlMedia && !playerProgress?.isLiveStream && (
                     <button
                       type="button"
                       className={showJump ? 'btn-primary' : 'btn-secondary'}
-                      style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+                      style={{ flex: '1 1 110px', minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
                       onClick={() => setShowJump((v) => !v)}
                     >
                       <Clock size={15} />
