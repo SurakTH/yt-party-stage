@@ -1,4 +1,6 @@
-import { Flame, Sparkles, Volume2, X } from 'lucide-react';
+import { useState } from 'react';
+import { Camera, Flame, Sparkles, Volume2, X } from 'lucide-react';
+import { resizePhotoToDataUrl } from '../utils/partyStats.js';
 
 const EMOJIS = ['🔥', '👏', '❤️', '🎉', '🎤'];
 const SFX_ITEMS = [
@@ -8,12 +10,43 @@ const SFX_ITEMS = [
   { id: 'cheer', label: '🎉 เฮ!' },
 ];
 
-export function CheerSheet({ open, onClose, partySettings, onReact }) {
+export function CheerSheet({
+  open,
+  onClose,
+  partySettings,
+  onReact,
+  onSendPhoto,
+  showToast,
+}) {
+  const [caption, setCaption] = useState('');
+  const [sendingPhoto, setSendingPhoto] = useState(false);
+
   if (!open) return null;
 
   const reactionsOn = partySettings?.reactionsEnabled !== false;
   const soundboardOn = partySettings?.soundboardEnabled !== false;
+  const photosOn = partySettings?.photosEnabled !== false;
   const cooldownOn = partySettings?.reactionCooldownEnabled !== false;
+
+  const handlePhotoPick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onSendPhoto) return;
+    setSendingPhoto(true);
+    try {
+      const dataUrl = await resizePhotoToDataUrl(file, 720, 0.78);
+      const res = await onSendPhoto(dataUrl, caption.trim());
+      if (res?.ok) {
+        setCaption('');
+        showToast?.('ส่งรูปขึ้นจอทีวีแล้ว!');
+        onClose?.();
+      }
+    } catch (err) {
+      showToast?.(err?.message || 'ส่งรูปไม่สำเร็จ');
+    } finally {
+      setSendingPhoto(false);
+    }
+  };
 
   return (
     <div
@@ -45,9 +78,9 @@ export function CheerSheet({ open, onClose, partySettings, onReact }) {
         </div>
 
         <div className="schedule-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {!reactionsOn && !soundboardOn && (
+          {!reactionsOn && !soundboardOn && !photosOn && (
             <p style={{ margin: 0, color: 'var(--text-mist)', textAlign: 'center', padding: '12px 0' }}>
-              Host ปิดรีแอคชั่นและเสียงเอฟเฟกต์ชั่วคราวอยู่
+              Host ปิดรีแอคชั่น เสียงเอฟเฟกต์ และการส่งรูปชั่วคราวอยู่
             </p>
           )}
 
@@ -72,7 +105,7 @@ export function CheerSheet({ open, onClose, partySettings, onReact }) {
                     key={em}
                     type="button"
                     className="btn-secondary"
-                    style={{ fontSize: '1.5rem', minHeight: 52, padding: 0 }}
+                    style={{ fontSize: '1.5rem', minHeight: 50, padding: 0 }}
                     onClick={() => onReact?.({ emoji: em })}
                   >
                     {em}
@@ -103,7 +136,7 @@ export function CheerSheet({ open, onClose, partySettings, onReact }) {
                     key={item.id}
                     type="button"
                     className="btn-secondary"
-                    style={{ minHeight: 44, fontSize: 'var(--text-sm)' }}
+                    style={{ minHeight: 42, fontSize: 'var(--text-sm)' }}
                     onClick={() => onReact?.({ sfx: item.id })}
                   >
                     {item.label}
@@ -113,7 +146,49 @@ export function CheerSheet({ open, onClose, partySettings, onReact }) {
             </div>
           )}
 
-          {cooldownOn && (reactionsOn || soundboardOn) && (
+          {photosOn && onSendPhoto && (
+            <div className="divider-row" style={{ paddingTop: 12 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--text-mist)',
+                  marginBottom: 8,
+                }}
+              >
+                <Camera size={14} color="var(--champagne)" />
+                ส่งรูปโพลารอยด์ขึ้นมุมจอทีวี (6 วิ)
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  className="field-input"
+                  style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+                  placeholder="แคปชันสั้น ๆ (เว้นว่างได้)"
+                  value={caption}
+                  onChange={(e) => setCaption(e.target.value)}
+                  maxLength={80}
+                />
+                <label
+                  className="btn-primary"
+                  style={{ minHeight: 40, padding: '6px 14px', flexShrink: 0, fontSize: 'var(--text-sm)' }}
+                >
+                  <Camera size={16} />
+                  {sendingPhoto ? 'กำลังส่ง...' : 'ส่งรูป'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    disabled={sendingPhoto}
+                    onChange={handlePhotoPick}
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {cooldownOn && (reactionsOn || soundboardOn || photosOn) && (
             <div style={{ fontSize: '0.75rem', color: 'var(--text-mist)', textAlign: 'center' }}>
               เปิดกันสแปมอยู่: ส่งได้ 1 ครั้งทุก 3 วินาที
             </div>

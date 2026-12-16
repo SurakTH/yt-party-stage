@@ -4,6 +4,7 @@ import {
   ArrowUp,
   CalendarClock,
   Clock,
+  Dices,
   ExternalLink,
   History,
   ListMusic,
@@ -21,18 +22,23 @@ import {
   SkipForward,
   Sparkles,
   Trash2,
+  Trophy,
   Volume2,
   X,
 } from 'lucide-react';
 import { ActivitySelector } from '../components/ActivitySelector.jsx';
 import { AnnounceModal } from '../components/AnnounceModal.jsx';
 import { FireworksCanvas } from '../components/FireworksCanvas.jsx';
+import { PartyPhotoOverlay } from '../components/PartyPhotoOverlay.jsx';
 import { PartyReactionsOverlay } from '../components/PartyReactionsOverlay.jsx';
 import { PlaybackSeekControls } from '../components/PlaybackSeekControls.jsx';
 import { QrCodeBox } from '../components/QrCodeBox.jsx';
 import { SchedulePanel } from '../components/SchedulePanel.jsx';
 import { SettingsPanel } from '../components/SettingsPanel.jsx';
 import { SongSearchBox } from '../components/SongSearchBox.jsx';
+import { SpinWheelPanel } from '../components/SpinWheelPanel.jsx';
+import { TvSpinWheelOverlay } from '../components/TvSpinWheelOverlay.jsx';
+import { TvWrappedOverlay } from '../components/TvWrappedOverlay.jsx';
 import { YouTubeStage } from '../components/YouTubeStage.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
 import { getTargetCountdownSeconds, isSlotPassedInPartyDay } from '../utils/partyTime.js';
@@ -90,6 +96,14 @@ export function TvPage() {
     clearReactionEvent,
     sendAnnouncement,
     clearHistory,
+    addSongBatch,
+    spinWheelEvent,
+    clearSpinWheelEvent,
+    wrappedEvent,
+    clearWrappedEvent,
+    photoEvent,
+    clearPhotoEvent,
+    triggerSpinWheel,
   } = useKaraokeSocket({ isTv: true });
 
   const [drawer, setDrawer] = useState(null); // null | 'queue' | 'schedule' | 'settings'
@@ -104,7 +118,11 @@ export function TvPage() {
   const [announcePopup, setAnnouncePopup] = useState(null);
   const [announceDucking, setAnnounceDucking] = useState(false);
   const [floatingReactions, setFloatingReactions] = useState([]);
+  const [activePhoto, setActivePhoto] = useState(null);
+  const [activeSpin, setActiveSpin] = useState(null);
+  const [showWrapped, setShowWrapped] = useState(false);
   const [showAnnounceModal, setShowAnnounceModal] = useState(false);
+  const [showSpinModal, setShowSpinModal] = useState(false);
   const [duplicateConfirm, setDuplicateConfirm] = useState(null);
   const [activityPausedForSiri, setActivityPausedForSiri] = useState(false);
 
@@ -230,6 +248,32 @@ export function TvPage() {
     state?.settings?.party?.reactionsEnabled,
     state?.settings?.party?.soundboardEnabled,
   ]);
+
+  // Handle Party Photo Polaroid (bottom-right for 6.2s)
+  useEffect(() => {
+    if (!photoEvent) return;
+    const ev = photoEvent;
+    clearPhotoEvent();
+    setActivePhoto(ev);
+    const t = setTimeout(() => {
+      setActivePhoto((curr) => (curr?.id === ev.id ? null : curr));
+    }, 6200);
+    return () => clearTimeout(t);
+  }, [photoEvent, clearPhotoEvent]);
+
+  // Handle Spin Wheel Event
+  useEffect(() => {
+    if (!spinWheelEvent) return;
+    setActiveSpin(spinWheelEvent);
+    clearSpinWheelEvent();
+  }, [spinWheelEvent, clearSpinWheelEvent]);
+
+  // Handle Party Wrapped Showcase Event
+  useEffect(() => {
+    if (!wrappedEvent) return;
+    setShowWrapped(true);
+    clearWrappedEvent();
+  }, [wrappedEvent, clearWrappedEvent]);
 
   // Keep selectedQueueKey synced with activeQueueKey and non-passed slots
   useEffect(() => {
@@ -780,12 +824,22 @@ export function TvPage() {
   const handleTvAddSong = async (video, siriMessage = '') => {
     const inQueue = selectedQueue.some((s) => s.videoId === video.videoId);
     const isPlayingSame =
-      selectedQueueKey === activeQueueKey && nowPlaying?.videoId === video.videoId;
+      selectedQueueKey === activeQueueKey &&
+      nowPlaying?.videoId === video.videoId &&
+      !nowPlaying?.isAutoDj;
     if (inQueue || isPlayingSame) {
       setDuplicateConfirm({ video, siriMessage });
       return { ok: false, duplicatePrompt: true };
     }
     return addSong(video, selectedQueueKey, siriMessage);
+  };
+
+  const handleTvAddBatch = async (videos, shuffle = false) => {
+    const res = await addSongBatch(videos, selectedQueueKey, shuffle);
+    if (res?.ok) {
+      showToast(`เพิ่ม ${res.addedCount} เพลงเข้าคิวแล้ว!`);
+    }
+    return res;
   };
 
   const selectedSlotLabel =
@@ -844,6 +898,13 @@ export function TvPage() {
                       <Megaphone size={17} color="var(--champagne)" />
                       ประกาศสิริ
                     </button>
+                    <button
+                      className="btn-secondary"
+                      onClick={() => setShowSpinModal(true)}
+                    >
+                      <Dices size={17} color="var(--champagne)" />
+                      วงล้อสุ่ม
+                    </button>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Volume2 size={17} color="var(--text-mist)" />
@@ -883,6 +944,7 @@ export function TvPage() {
                 {/* Search & Add into selected activity */}
                 <SongSearchBox
                   onAddSong={handleTvAddSong}
+                  onAddBatch={handleTvAddBatch}
                   compact
                   targetLabel={selectedQueueKey !== activeQueueKey ? selectedSlotLabel : ''}
                 />
@@ -922,15 +984,27 @@ export function TvPage() {
                         <History size={16} color="var(--champagne)" />
                         เพลงที่ร้องไปแล้ว ({history.length})
                       </strong>
-                      {history.length > 0 && (
-                        <button
-                          className="btn-danger"
-                          style={{ minHeight: 34, padding: '4px 10px', fontSize: 'var(--text-sm)' }}
-                          onClick={() => clearHistory()}
-                        >
-                          ล้างประวัติ
-                        </button>
-                      )}
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {history.length > 0 && (
+                          <button
+                            className="btn-secondary"
+                            style={{ minHeight: 34, padding: '4px 10px', fontSize: 'var(--text-sm)' }}
+                            onClick={() => setShowWrapped(true)}
+                          >
+                            <Trophy size={14} color="var(--champagne)" />
+                            สรุปคืนนี้
+                          </button>
+                        )}
+                        {history.length > 0 && (
+                          <button
+                            className="btn-danger"
+                            style={{ minHeight: 34, padding: '4px 10px', fontSize: 'var(--text-sm)' }}
+                            onClick={() => clearHistory()}
+                          >
+                            ล้าง
+                          </button>
+                        )}
+                      </div>
                     </div>
                     {history.length === 0 ? (
                       <p style={{ margin: 0, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>
@@ -1214,7 +1288,7 @@ export function TvPage() {
               videoId={activeSlot.youtubeVideoId}
               isPlaying={state.playerState.isPlaying}
               volume={state.playerState.volume}
-              ducked={siriDucking || popupDucking || announceDucking}
+              ducked={siriDucking || popupDucking || announceDucking || Boolean(activeSpin)}
               playbackNonce={state.playerState.playbackNonce}
               isLive={true}
               seekCommand={seekCommand}
@@ -1325,7 +1399,7 @@ export function TvPage() {
             videoId={nowPlaying.videoId}
             isPlaying={state.playerState.isPlaying && !activityPausedForSiri}
             volume={state.playerState.volume}
-            ducked={siriDucking || popupDucking || announceDucking}
+            ducked={siriDucking || popupDucking || announceDucking || Boolean(activeSpin)}
             playbackNonce={state.playerState.playbackNonce}
             isLive={false}
             seekCommand={seekCommand}
@@ -1664,8 +1738,22 @@ export function TvPage() {
         </div>
       )}
 
-      {/* Live Party Floating Reactions */}
+      {/* Live Party Floating Reactions & Polaroid Photos */}
       <PartyReactionsOverlay reactions={floatingReactions} />
+      <PartyPhotoOverlay photo={activePhoto} />
+
+      {/* Party Spin Wheel & Party Wrapped Overlays */}
+      <TvSpinWheelOverlay
+        spinEvent={activeSpin}
+        voiceEnabled={voiceCfg.enabled}
+        onClose={() => setActiveSpin(null)}
+      />
+      <TvWrappedOverlay
+        open={showWrapped}
+        history={history}
+        roomTitle={state.settings.roomTitle}
+        onClose={() => setShowWrapped(false)}
+      />
 
       {/* Host Megaphone Announcement Pop-up with Dark Overlay */}
       {announcePopup && !welcomeSplash && !activeCountdownDisplay && (
@@ -1853,6 +1941,49 @@ export function TvPage() {
         onSend={sendAnnouncement}
         showToast={showToast}
       />
+
+      {showSpinModal && (
+        <div
+          className="schedule-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="วงล้อสุ่มปาร์ตี้"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowSpinModal(false);
+          }}
+        >
+          <div className="schedule-modal-sheet" style={{ maxWidth: 460 }}>
+            <div className="schedule-modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Dices size={18} color="var(--champagne)" />
+                <h3 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: 0 }}>
+                  วงล้อสุ่มปาร์ตี้ขึ้นจอทีวี
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ width: 36, height: 36 }}
+                onClick={() => setShowSpinModal(false)}
+                aria-label="ปิดหน้าต่าง"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="schedule-modal-body">
+              <SpinWheelPanel
+                history={history}
+                onSpin={triggerSpinWheel}
+                showToast={showToast}
+                onAfterSpin={() => {
+                  setShowSpinModal(false);
+                  setDrawer(null);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {duplicateConfirm && (
         <div

@@ -28,6 +28,9 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const [seekCommand, setSeekCommand] = useState(null);
   const [announceEvent, setAnnounceEvent] = useState(null);
   const [reactionEvent, setReactionEvent] = useState(null);
+  const [spinWheelEvent, setSpinWheelEvent] = useState(null);
+  const [wrappedEvent, setWrappedEvent] = useState(null);
+  const [photoEvent, setPhotoEvent] = useState(null);
 
   const clientId = useMemo(() => getOrCreateClientId(), []);
   const [singerName, setSingerNameState] = useState(
@@ -123,6 +126,24 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     socket.on('event:reaction', (ev) => {
       if (ev && typeof ev === 'object') {
         setReactionEvent(ev);
+      }
+    });
+
+    socket.on('event:spin-wheel', (ev) => {
+      if (ev && typeof ev === 'object') {
+        setSpinWheelEvent(ev);
+      }
+    });
+
+    socket.on('event:show-wrapped', (ev) => {
+      if (ev && typeof ev === 'object') {
+        setWrappedEvent(ev);
+      }
+    });
+
+    socket.on('event:photo', (ev) => {
+      if (ev && typeof ev === 'object') {
+        setPhotoEvent(ev);
       }
     });
 
@@ -348,6 +369,51 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     setReactionEvent(null);
   }, []);
 
+  const clearSpinWheelEvent = useCallback(() => {
+    setSpinWheelEvent(null);
+  }, []);
+
+  const clearWrappedEvent = useCallback(() => {
+    setWrappedEvent(null);
+  }, []);
+
+  const clearPhotoEvent = useCallback(() => {
+    setPhotoEvent(null);
+  }, []);
+
+  const addSongBatch = useCallback(
+    (videos, queueKey, shuffle = false) =>
+      emitAck('queue:add-batch', {
+        videos,
+        queueKey,
+        shuffle,
+        singerName: singerName.trim() || 'ไม่ระบุตัวตน',
+        clientId,
+      }),
+    [emitAck, singerName, clientId]
+  );
+
+  const triggerSpinWheel = useCallback(
+    (title, items) => emitAck('tv:spin-wheel', { title, items, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const triggerShowWrapped = useCallback(
+    () => emitAck('tv:show-wrapped', { pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const sendPartyPhoto = useCallback(
+    (dataUrl, caption = '') =>
+      emitAck('party:photo', {
+        dataUrl,
+        caption,
+        senderName: singerName.trim() || 'ไม่ระบุตัวตน',
+        clientId,
+      }),
+    [emitAck, singerName, clientId]
+  );
+
   const sendAnnouncement = useCallback(
     (message) => emitAck('tv:announce', { message, pin: hostPin }),
     [emitAck, hostPin]
@@ -415,5 +481,15 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     sendAnnouncement,
     sendReaction,
     clearHistory,
+    addSongBatch,
+    spinWheelEvent,
+    clearSpinWheelEvent,
+    wrappedEvent,
+    clearWrappedEvent,
+    photoEvent,
+    clearPhotoEvent,
+    triggerSpinWheel,
+    triggerShowWrapped,
+    sendPartyPhoto,
   };
 }

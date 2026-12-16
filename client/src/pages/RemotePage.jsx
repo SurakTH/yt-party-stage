@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Clock,
+  Dices,
   Flame,
   History,
   ListMusic,
@@ -18,6 +19,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Trophy,
   Unlock,
   User,
   Volume2,
@@ -30,8 +32,10 @@ import { PlaybackSeekControls } from '../components/PlaybackSeekControls.jsx';
 import { SchedulePanel } from '../components/SchedulePanel.jsx';
 import { SettingsPanel } from '../components/SettingsPanel.jsx';
 import { SongSearchBox } from '../components/SongSearchBox.jsx';
+import { SpinWheelPanel } from '../components/SpinWheelPanel.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
 import { isSlotPassedInPartyDay } from '../utils/partyTime.js';
+import { computePartyWrapped } from '../utils/partyStats.js';
 
 function formatTimer(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return '';
@@ -76,6 +80,10 @@ export function RemotePage({ defaultTab = 'search' }) {
     sendAnnouncement,
     sendReaction,
     clearHistory,
+    addSongBatch,
+    triggerSpinWheel,
+    triggerShowWrapped,
+    sendPartyPhoto,
   } = useKaraokeSocket({ isTv: false });
 
   const [tab, setTab] = useState(defaultTab);
@@ -104,9 +112,14 @@ export function RemotePage({ defaultTab = 'search' }) {
     reactionsEnabled: true,
     soundboardEnabled: true,
     reactionCooldownEnabled: true,
+    photosEnabled: true,
+    autoDjEnabled: false,
   };
   const cheerAvailable =
-    partyCfg.reactionsEnabled !== false || partyCfg.soundboardEnabled !== false;
+    partyCfg.reactionsEnabled !== false ||
+    partyCfg.soundboardEnabled !== false ||
+    partyCfg.photosEnabled !== false;
+  const wrappedStats = computePartyWrapped(history);
   const nowPlaying = state?.nowPlaying || null;
   const activeSlot = scheduleState?.activeSlot || null;
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
@@ -177,12 +190,26 @@ export function RemotePage({ defaultTab = 'search' }) {
   const handleAdd = async (video, siriMessage = '') => {
     const inQueue = selectedQueue.some((s) => s.videoId === video.videoId);
     const isPlayingSame =
-      selectedQueueKey === activeQueueKey && nowPlaying?.videoId === video.videoId;
+      selectedQueueKey === activeQueueKey &&
+      nowPlaying?.videoId === video.videoId &&
+      !nowPlaying?.isAutoDj;
     if (inQueue || isPlayingSame) {
       setDuplicateConfirm({ video, siriMessage });
       return { ok: false, duplicatePrompt: true };
     }
     return commitAdd(video, siriMessage);
+  };
+
+  const handleAddBatch = async (videos, shuffle = false) => {
+    const res = await addSongBatch(videos, selectedQueueKey, shuffle);
+    if (res?.ok) {
+      const targetName =
+        selectedQueueKey === activeQueueKey
+          ? 'คิวตอนนี้'
+          : state?.schedule?.find((s) => s.id === selectedQueueKey)?.title || 'กิจกรรม';
+      showToast(`เพิ่ม ${res.addedCount} เพลงลงใน ${targetName} แล้ว!`);
+    }
+    return res;
   };
 
   const handlePinSubmit = async (e) => {
@@ -414,6 +441,7 @@ export function RemotePage({ defaultTab = 'search' }) {
         {tab === 'search' && (
           <SongSearchBox
             onAddSong={handleAdd}
+            onAddBatch={handleAddBatch}
             targetLabel={selectedQueueKey !== activeQueueKey ? selectedSlotLabel : ''}
           />
         )}
@@ -585,6 +613,50 @@ export function RemotePage({ defaultTab = 'search' }) {
 
             {queueSubTab === 'history' && (
               <section className="surface-panel" style={{ padding: 14 }}>
+                {wrappedStats.totalSongs > 0 && (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, 1fr)',
+                      gap: 8,
+                      padding: '10px 12px',
+                      marginBottom: 12,
+                      borderRadius: 12,
+                      background: 'rgba(246, 210, 126, 0.1)',
+                      border: '1px solid var(--border-gold)',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div>
+                      <div className="tabular font-display" style={{ fontWeight: 700, color: 'var(--champagne-bright)' }}>
+                        {wrappedStats.totalSongs}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-mist)' }}>เพลงคืนนี้</div>
+                    </div>
+                    <div>
+                      <div className="tabular font-display" style={{ fontWeight: 700, color: 'var(--champagne-bright)' }}>
+                        {wrappedStats.uniqueSingers}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-mist)' }}>นักร้อง</div>
+                    </div>
+                    <div>
+                      <div
+                        className="font-display"
+                        style={{
+                          fontWeight: 700,
+                          color: 'var(--champagne-bright)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {wrappedStats.topSingers[0]?.name || '-'}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-mist)' }}>ดาวเด่น</div>
+                    </div>
+                  </div>
+                )}
+
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                   <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
                     <History size={18} color="var(--champagne)" />
@@ -689,38 +761,51 @@ export function RemotePage({ defaultTab = 'search' }) {
           </div>
         )}
 
-        {/* Tab 3: Full Mobile Host Control (Organized into 3 Sub-Tabs) */}
+        {/* Tab 3: Full Mobile Host Control (Clean 4 Sub-Tabs) */}
         {tab === 'host' && isHostUnlocked && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div
               className="segmented"
               role="tablist"
               aria-label="เมนูคุมงาน Host"
-              style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}
+              style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)' }}
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={hostSubTab === 'player'}
                 className={`segmented-btn ${hostSubTab === 'player' ? 'active-gold' : ''}`}
+                style={{ padding: '8px 4px', fontSize: '0.82rem' }}
                 onClick={() => setHostSubTab('player')}
               >
-                รีโมตทีวี
+                รีโมต
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={hostSubTab === 'party'}
+                className={`segmented-btn ${hostSubTab === 'party' ? 'active-gold' : ''}`}
+                style={{ padding: '8px 4px', fontSize: '0.82rem' }}
+                onClick={() => setHostSubTab('party')}
+              >
+                ปาร์ตี้
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={hostSubTab === 'schedule'}
                 className={`segmented-btn ${hostSubTab === 'schedule' ? 'active-gold' : ''}`}
+                style={{ padding: '8px 4px', fontSize: '0.82rem' }}
                 onClick={() => setHostSubTab('schedule')}
               >
-                ตารางเวลา
+                ตาราง
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={hostSubTab === 'settings'}
                 className={`segmented-btn ${hostSubTab === 'settings' ? 'active-gold' : ''}`}
+                style={{ padding: '8px 4px', fontSize: '0.82rem' }}
                 onClick={() => setHostSubTab('settings')}
               >
                 ตั้งค่า
@@ -846,8 +931,8 @@ export function RemotePage({ defaultTab = 'search' }) {
                     display: 'grid',
                     gridTemplateColumns:
                       activeControlMedia && !playerProgress?.isLiveStream
-                        ? 'repeat(3, 1fr)'
-                        : 'repeat(2, 1fr)',
+                        ? '1fr 1fr'
+                        : '1fr',
                     gap: 8,
                     marginTop: 12,
                   }}
@@ -855,34 +940,82 @@ export function RemotePage({ defaultTab = 'search' }) {
                   <button
                     type="button"
                     className={state?.playerState?.showQrOnTv ? 'btn-primary' : 'btn-secondary'}
-                    style={{ minHeight: 40, padding: '6px 8px', fontSize: '0.8rem' }}
+                    style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
                     onClick={() => sendPlayerCmd('toggle-qr')}
                   >
                     <QrCode size={15} />
-                    {state?.playerState?.showQrOnTv ? 'ซ่อน QR' : 'QR ทีวี'}
+                    {state?.playerState?.showQrOnTv ? 'ซ่อน QR บนทีวี' : 'แสดง QR บนทีวี'}
                   </button>
                   {activeControlMedia && !playerProgress?.isLiveStream && (
                     <button
                       type="button"
                       className={showJump ? 'btn-primary' : 'btn-secondary'}
-                      style={{ minHeight: 40, padding: '6px 8px', fontSize: '0.8rem' }}
+                      style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
                       onClick={() => setShowJump((v) => !v)}
                     >
                       <Clock size={15} />
-                      ข้ามนาที
+                      ข้ามไปนาที
                     </button>
                   )}
+                </div>
+              </section>
+            )}
+
+            {hostSubTab === 'party' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <section className="surface-panel" style={{ padding: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
+                    <Megaphone size={18} color="var(--champagne)" />
+                    ประกาศด่วนด้วยเสียงสิริ (Megaphone)
+                  </div>
+                  <p style={{ margin: '0 0 12px', fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+                    หรี่เสียงเพลงเหลือ 25% + ขึ้นป้ายประกาศกลางจอทีวี + สิริอ่านให้ทันที
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ width: '100%' }}
+                    onClick={() => setShowAnnounce(true)}
+                  >
+                    <Megaphone size={17} />
+                    พิมพ์ข้อความประกาศขึ้นจอทีวี
+                  </button>
+                </section>
+
+                <section className="surface-panel" style={{ padding: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 10 }}>
+                    <Dices size={18} color="var(--champagne)" />
+                    วงล้อสุ่มปาร์ตี้ขึ้นจอทีวี
+                  </div>
+                  <SpinWheelPanel
+                    history={history}
+                    onSpin={triggerSpinWheel}
+                    showToast={showToast}
+                  />
+                </section>
+
+                <section className="surface-panel" style={{ padding: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 8 }}>
+                    <Trophy size={18} color="var(--champagne)" />
+                    สรุปสถิติปาร์ตี้คืนนี้ (Party Wrapped)
+                  </div>
+                  <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 12 }}>
+                    ร้องไปแล้ว <strong style={{ color: 'var(--text-ivory)' }}>{wrappedStats.totalSongs}</strong> เพลง • นักร้อง <strong style={{ color: 'var(--text-ivory)' }}>{wrappedStats.uniqueSingers}</strong> คน • ดาวเด่น: <strong style={{ color: 'var(--champagne)' }}>{wrappedStats.topSingers[0]?.name || '-'}</strong>
+                  </div>
                   <button
                     type="button"
                     className="btn-secondary"
-                    style={{ minHeight: 40, padding: '6px 8px', fontSize: '0.8rem' }}
-                    onClick={() => setShowAnnounce(true)}
+                    style={{ width: '100%' }}
+                    onClick={async () => {
+                      const res = await triggerShowWrapped();
+                      if (res?.ok) showToast('แสดงหน้าสรุปปาร์ตี้ขึ้นจอทีวีแล้ว!');
+                    }}
                   >
-                    <Megaphone size={15} color="var(--champagne)" />
-                    ประกาศสิริ
+                    <Trophy size={16} color="var(--champagne)" />
+                    โชว์สรุปสถิติขึ้นจอทีวี
                   </button>
-                </div>
-              </section>
+                </section>
+              </div>
             )}
 
             {hostSubTab === 'schedule' && (
@@ -1041,6 +1174,8 @@ export function RemotePage({ defaultTab = 'search' }) {
         onClose={() => setShowCheer(false)}
         partySettings={partyCfg}
         onReact={(payload) => sendReaction(payload)}
+        onSendPhoto={sendPartyPhoto}
+        showToast={showToast}
       />
 
       <AnnounceModal

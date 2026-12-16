@@ -180,6 +180,8 @@ export function createDefaultState() {
         reactionsEnabled: true,
         soundboardEnabled: true,
         reactionCooldownEnabled: true,
+        photosEnabled: true,
+        autoDjEnabled: false,
       },
       voice: {
         enabled: true,

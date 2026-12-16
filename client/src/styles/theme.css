@@ -808,6 +808,33 @@ a:focus-visible {
   padding-top: 12px;
 }
 
+/* Party Photo Polaroid Toast (Bottom-Right TV, never covers center lyrics) */
+@keyframes polaroidPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.86) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(-2deg);
+  }
+}
+
+.polaroid-tv-card {
+  position: fixed;
+  right: 26px;
+  bottom: 84px;
+  width: min(290px, 28vw);
+  z-index: 56;
+  pointer-events: none;
+  background: #faf6ee;
+  color: #111827;
+  border-radius: 12px;
+  padding: 10px 10px 14px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.35);
+  animation: polaroidPopIn 320ms var(--ease-out) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

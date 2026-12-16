@@ -651,3 +651,143 @@ test('Party v2 features: tv:announce (Host-only), party:react (toggles + cooldow
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Party v3 features: queue:add-batch (playlist safety), Auto-DJ + immediate guest interrupt, Spin Wheel, Wrapped, and Photo Polaroid', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-v3-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: false,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const tv = createClient(baseUrl, { transports: ['websocket'] });
+  const guest = createClient(baseUrl, { transports: ['websocket'] });
+
+  try {
+    await Promise.all([
+      new Promise((r) => tv.on('connect', r)),
+      new Promise((r) => guest.on('connect', r)),
+    ]);
+    tv.emit('tv:register');
+    await new Promise((r) => setTimeout(r, 40));
+
+    // 1. Add initial real song -> nowPlaying
+    await emitWithAck(guest, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Initial Real Song',
+      singerName: 'พีท',
+      clientId: 'g1',
+    });
+    assert.equal(srv.store.state.nowPlaying.title, 'Initial Real Song');
+
+    // 2. queue:add-batch MUST NOT interrupt existing real nowPlaying, deduplicates, caps at 25, and rejects invalid queueKey
+    const badBatch = await emitWithAck(guest, 'queue:add-batch', {
+      queueKey: 'nonexistent-slot',
+      videos: [{ videoId: 'kJQP7kiw5Fk', title: 'S1' }],
+    });
+    assert.equal(badBatch.ok, false);
+
+    const manyVideos = Array.from({ length: 30 }, (_, i) => ({
+      videoId: `vid_${String(i).padStart(7, '0')}`,
+      title: `Playlist Track ${i + 1}`,
+    }));
+    manyVideos.push({ videoId: 'vid_0000000', title: 'Duplicate Track' });
+
+    const okBatch = await emitWithAck(guest, 'queue:add-batch', {
+      queueKey: 'freeplay',
+      shuffle: true,
+      videos: manyVideos,
+      singerName: 'มิ้นท์',
+      clientId: 'g2',
+    });
+    assert.equal(okBatch.ok, true);
+    assert.equal(okBatch.addedCount, 25);
+    assert.equal(srv.store.state.queues.freeplay.length, 25);
+    assert.equal(srv.store.state.nowPlaying.title, 'Initial Real Song');
+
+    // 3. Auto-DJ: clear queue, enable Auto-DJ, end current song -> Auto-DJ plays from history without duplicating history[]
+    await emitWithAck(guest, 'queue:clear', { pin: '1234', queueKey: 'freeplay' });
+    await emitWithAck(guest, 'settings:update', {
+      pin: '1234',
+      party: { autoDjEnabled: true },
+    });
+    const histCountBefore = srv.store.state.history.length;
+    tv.emit('tv:song-ended', { videoId: 'dQw4w9WgXcQ' });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.store.state.nowPlaying.isAutoDj, true);
+    assert.equal(srv.store.state.history.length, histCountBefore);
+
+    // When guest requests a real song while Auto-DJ is playing, it immediately interrupts Auto-DJ!
+    await emitWithAck(guest, 'queue:add', {
+      videoId: '9bZkp7q19f0',
+      title: 'Guest Priority Song',
+      singerName: 'บีม',
+      clientId: 'g3',
+    });
+    assert.equal(srv.store.state.nowPlaying.title, 'Guest Priority Song');
+    assert.equal(Boolean(srv.store.state.nowPlaying.isAutoDj), false);
+
+    // 4. Spin Wheel & Wrapped (Host-only)
+    const badSpin = await emitWithAck(guest, 'tv:spin-wheel', { items: ['A', 'B'] });
+    assert.equal(badSpin.ok, false);
+
+    const spinEvents = [];
+    tv.on('event:spin-wheel', (ev) => spinEvents.push(ev));
+    const okSpin = await emitWithAck(guest, 'tv:spin-wheel', {
+      pin: '1234',
+      title: 'ใครร้องต่อ?',
+      items: ['พีท', 'มิ้นท์', 'บีม'],
+    });
+    assert.equal(okSpin.ok, true);
+    assert.ok(['พีท', 'มิ้นท์', 'บีม'].includes(okSpin.winner));
+
+    const wrappedEvents = [];
+    tv.on('event:show-wrapped', (ev) => wrappedEvents.push(ev));
+    const okWrapped = await emitWithAck(guest, 'tv:show-wrapped', { pin: '1234' });
+    assert.equal(okWrapped.ok, true);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(spinEvents.length, 1);
+    assert.equal(wrappedEvents.length, 1);
+
+    // 5. Party Photo Polaroid (validates base64 image, respects photosEnabled toggle)
+    const photoEvents = [];
+    tv.on('event:photo', (ev) => photoEvents.push(ev));
+    const badPhoto = await emitWithAck(guest, 'party:photo', {
+      dataUrl: 'javascript:alert(1)',
+      clientId: 'g4',
+    });
+    assert.equal(badPhoto.ok, false);
+
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const okPhoto = await emitWithAck(guest, 'party:photo', {
+      dataUrl: tinyPng,
+      caption: 'ชนแก้ว!',
+      senderName: 'พีท',
+      clientId: 'g4',
+    });
+    assert.equal(okPhoto.ok, true);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(photoEvents.length, 1);
+    assert.equal(photoEvents[0].caption, 'ชนแก้ว!');
+
+    await emitWithAck(guest, 'settings:update', {
+      pin: '1234',
+      party: { photosEnabled: false },
+    });
+    const blockedPhoto = await emitWithAck(guest, 'party:photo', {
+      dataUrl: tinyPng,
+      clientId: 'g5',
+    });
+    assert.equal(blockedPhoto.ok, false);
+  } finally {
+    tv.disconnect();
+    guest.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

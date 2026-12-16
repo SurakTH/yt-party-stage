@@ -20,6 +20,7 @@ import {
 } from './store.js';
 import {
   parseYouTubeId,
+  resolveYouTubePlaylist,
   resolveYouTubeVideo,
   searchYouTube,
   YOUTUBE_ID_RE,
@@ -209,7 +210,7 @@ export function createKaraokeServer(options = {}) {
   }
 
   function recordHistory(song) {
-    if (!song) return;
+    if (!song || song.isAutoDj) return;
     if (!Array.isArray(store.state.history)) {
       store.state.history = [];
     }
@@ -228,9 +229,51 @@ export function createKaraokeServer(options = {}) {
     }
   }
 
+  function pickAutoDjSong(excludeVideoId = '') {
+    const hist = Array.isArray(store.state.history) ? store.state.history : [];
+    if (hist.length === 0) return null;
+    const unique = [];
+    const seen = new Set();
+    for (const h of hist) {
+      if (!h?.videoId || seen.has(h.videoId)) continue;
+      seen.add(h.videoId);
+      unique.push(h);
+    }
+    if (unique.length === 0) return null;
+    const pool =
+      unique.length > 1 && excludeVideoId
+        ? unique.filter((h) => h.videoId !== excludeVideoId)
+        : unique;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    return {
+      id: nanoid(10),
+      videoId: pick.videoId,
+      queueKey: getActiveQueueKey(),
+      title: pick.title,
+      channel: pick.channel || 'YouTube',
+      durationText: pick.durationText || '',
+      durationSeconds: 0,
+      thumbnail: pick.thumbnail || `https://i.ytimg.com/vi/${pick.videoId}/hqdefault.jpg`,
+      singerName: 'Auto-DJ',
+      siriMessage: '',
+      clientId: 'auto-dj',
+      isAutoDj: true,
+      addedAt: Date.now(),
+    };
+  }
+
   function promoteNextSong(autoPlay = true, queueKey = getActiveQueueKey()) {
+    const prevVid = store.state.nowPlaying?.videoId || '';
     const list = getQueueList(queueKey);
-    const next = list.shift() || null;
+    let next = list.shift() || null;
+    if (
+      !next &&
+      autoPlay &&
+      store.state.settings.party?.autoDjEnabled === true &&
+      lastScheduleEval.effectiveMode === 'karaoke'
+    ) {
+      next = pickAutoDjSong(prevVid);
+    }
     store.state.nowPlaying = next;
     store.state.playerState.isPlaying = Boolean(next && autoPlay);
     store.state.playerState.lastError = null;
@@ -368,6 +411,19 @@ export function createKaraokeServer(options = {}) {
       res.json({ video });
     } catch (err) {
       res.status(err?.statusCode || 400).json({ error: err?.message || 'ลิงก์ YouTube ไม่ถูกต้อง' });
+    }
+  });
+
+  app.post('/api/resolve-playlist', async (req, res) => {
+    try {
+      const url = sanitizeText(req.body?.url, 500);
+      const limit = Math.min(25, Math.max(1, Number(req.body?.limit) || 25));
+      const playlist = await resolveYouTubePlaylist(url, { limit });
+      res.json({ playlist });
+    } catch (err) {
+      res
+        .status(err?.statusCode || 400)
+        .json({ error: err?.message || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ' });
     }
   });
 
@@ -619,6 +675,77 @@ export function createKaraokeServer(options = {}) {
       ack?.({ ok: true });
     });
 
+    socket.on('tv:spin-wheel', (payload = {}, ack) => {
+      const auth = isHostAuthorized(payload.pin, ip);
+      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
+
+      const rawItems = Array.isArray(payload.items) ? payload.items : [];
+      const items = rawItems
+        .map((x) => sanitizeText(String(x || ''), 40))
+        .filter(Boolean)
+        .slice(0, 16);
+      if (items.length < 2) {
+        return ack?.({ ok: false, error: 'กรุณาใส่ตัวเลือกอย่างน้อย 2 รายการ' });
+      }
+      const winnerIndex = crypto.randomInt(0, items.length);
+      const winner = items[winnerIndex];
+      const title = sanitizeText(payload.title, 60) || 'สุ่มผู้โชคดีปาร์ตี้!';
+
+      io.emit('event:spin-wheel', {
+        id: nanoid(8),
+        title,
+        items,
+        winnerIndex,
+        winner,
+        at: Date.now(),
+      });
+      ack?.({ ok: true, winner, winnerIndex });
+    });
+
+    socket.on('tv:show-wrapped', (payload = {}, ack) => {
+      const auth = isHostAuthorized(payload.pin, ip);
+      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
+
+      io.emit('event:show-wrapped', {
+        id: nanoid(8),
+        at: Date.now(),
+      });
+      ack?.({ ok: true });
+    });
+
+    socket.on('party:photo', (payload = {}, ack) => {
+      const partyCfg = store.state.settings.party || {};
+      if (partyCfg.photosEnabled === false) {
+        return ack?.({ ok: false, error: 'Host ปิดการส่งรูปขึ้นจอทีวีชั่วคราวอยู่' });
+      }
+      const dataUrl = typeof payload.dataUrl === 'string' ? payload.dataUrl.trim() : '';
+      if (
+        !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(dataUrl) ||
+        dataUrl.length > 480000
+      ) {
+        return ack?.({ ok: false, error: 'รูปภาพไม่ถูกต้องหรือมีขนาดใหญ่เกินไป' });
+      }
+
+      const now = Date.now();
+      if (partyCfg.reactionCooldownEnabled !== false) {
+        const senderKey = sanitizeText(payload.clientId, 40) || ip;
+        const lastAt = reactionCooldownMap.get(senderKey) || 0;
+        if (now - lastAt < 3000) {
+          return ack?.({ ok: false, error: 'รอสักครู่ก่อนส่งอีกรอบ (กันสแปม 3 วิ)' });
+        }
+        reactionCooldownMap.set(senderKey, now);
+      }
+
+      io.emit('event:photo', {
+        id: nanoid(8),
+        dataUrl,
+        caption: sanitizeText(payload.caption, 80),
+        senderName: sanitizeText(payload.senderName, 30) || 'ไม่ระบุตัวตน',
+        at: now,
+      });
+      ack?.({ ok: true });
+    });
+
     socket.on('tv:song-error', (payload = {}) => {
       if (!tvSocketIds.has(socket.id)) return;
       const failed = store.state.nowPlaying;
@@ -647,6 +774,10 @@ export function createKaraokeServer(options = {}) {
       const targetKey =
         requestedKey && isValidQueueKey(requestedKey) ? requestedKey : activeKey;
 
+      if (getQueueList(targetKey).length >= 150) {
+        return ack?.({ ok: false, error: 'คิวเต็มแล้ว (สูงสุด 150 เพลงต่อช่วง)' });
+      }
+
       const song = {
         id: nanoid(10),
         videoId,
@@ -665,12 +796,23 @@ export function createKaraokeServer(options = {}) {
       };
 
       const inKaraokeMode = lastScheduleEval.effectiveMode === 'karaoke';
-      if (targetKey === activeKey && !store.state.nowPlaying && inKaraokeMode) {
+      if (
+        targetKey === activeKey &&
+        inKaraokeMode &&
+        (!store.state.nowPlaying || store.state.nowPlaying.isAutoDj)
+      ) {
         store.state.nowPlaying = song;
         store.state.playerState.isPlaying = true;
         store.state.playerState.lastError = null;
         store.state.playerState.playbackNonce += 1;
         recordHistory(song);
+        lastPlayerProgress = {
+          videoId: song.videoId,
+          currentTime: 0,
+          duration: 0,
+          isLiveStream: false,
+        };
+        io.emit('player:progress', lastPlayerProgress);
       } else {
         getQueueList(targetKey).push(song);
       }
@@ -678,6 +820,95 @@ export function createKaraokeServer(options = {}) {
       store.save();
       broadcastState();
       ack?.({ ok: true, song, queueKey: targetKey });
+    });
+
+    socket.on('queue:add-batch', (payload = {}, ack) => {
+      const rawVideos = Array.isArray(payload.videos) ? payload.videos : [];
+      if (rawVideos.length === 0) {
+        return ack?.({ ok: false, error: 'ไม่มีรายการเพลงที่จะเพิ่ม' });
+      }
+
+      const requestedKey = sanitizeText(payload.queueKey, 40);
+      if (requestedKey && !isValidQueueKey(requestedKey)) {
+        return ack?.({ ok: false, error: 'ไม่พบคิวของกิจกรรมที่เลือก' });
+      }
+      const activeKey = getActiveQueueKey();
+      const targetKey = requestedKey || activeKey;
+      const targetList = getQueueList(targetKey);
+
+      const remainingCapacity = 150 - targetList.length;
+      if (remainingCapacity <= 0) {
+        return ack?.({ ok: false, error: 'คิวเต็มแล้ว (สูงสุด 150 เพลงต่อช่วง)' });
+      }
+
+      const singerName = sanitizeText(payload.singerName, 40) || 'ไม่ระบุตัวตน';
+      const clientId = sanitizeText(payload.clientId, 60) || 'guest';
+      const seen = new Set();
+      const validSongs = [];
+      const cap = Math.min(25, remainingCapacity);
+
+      for (const raw of rawVideos) {
+        if (!raw || typeof raw !== 'object') continue;
+        const vid = parseYouTubeId(raw.videoId || raw.url || '');
+        if (!vid || !YOUTUBE_ID_RE.test(vid) || seen.has(vid)) continue;
+        seen.add(vid);
+        validSongs.push({
+          id: nanoid(10),
+          videoId: vid,
+          queueKey: targetKey,
+          title: sanitizeText(raw.title, 140) || `YouTube (${vid})`,
+          channel: sanitizeText(raw.channel, 80) || 'YouTube',
+          durationText: sanitizeText(raw.durationText, 20),
+          durationSeconds: Math.max(0, Number(raw.durationSeconds) || 0),
+          thumbnail:
+            sanitizeText(raw.thumbnail, 300) ||
+            `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          singerName,
+          siriMessage: '',
+          clientId,
+          addedAt: Date.now(),
+        });
+        if (validSongs.length >= cap) break;
+      }
+
+      if (validSongs.length === 0) {
+        return ack?.({ ok: false, error: 'ไม่พบวิดีโอ YouTube ที่ใช้งานได้ในรายการนี้' });
+      }
+
+      if (payload.shuffle === true && validSongs.length > 1) {
+        for (let i = validSongs.length - 1; i > 0; i--) {
+          const j = crypto.randomInt(0, i + 1);
+          [validSongs[i], validSongs[j]] = [validSongs[j], validSongs[i]];
+        }
+      }
+
+      const inKaraokeMode = lastScheduleEval.effectiveMode === 'karaoke';
+      if (
+        targetKey === activeKey &&
+        inKaraokeMode &&
+        (!store.state.nowPlaying || store.state.nowPlaying.isAutoDj)
+      ) {
+        const [first, ...rest] = validSongs;
+        store.state.nowPlaying = first;
+        store.state.playerState.isPlaying = true;
+        store.state.playerState.lastError = null;
+        store.state.playerState.playbackNonce += 1;
+        recordHistory(first);
+        lastPlayerProgress = {
+          videoId: first.videoId,
+          currentTime: 0,
+          duration: 0,
+          isLiveStream: false,
+        };
+        io.emit('player:progress', lastPlayerProgress);
+        if (rest.length > 0) targetList.push(...rest);
+      } else {
+        targetList.push(...validSongs);
+      }
+
+      store.save();
+      broadcastState();
+      ack?.({ ok: true, addedCount: validSongs.length, queueKey: targetKey });
     });
 
     socket.on('queue:remove', (payload = {}, ack) => {
@@ -1157,6 +1388,12 @@ export function createKaraokeServer(options = {}) {
             : {}),
           ...(typeof payload.party.reactionCooldownEnabled === 'boolean'
             ? { reactionCooldownEnabled: payload.party.reactionCooldownEnabled }
+            : {}),
+          ...(typeof payload.party.photosEnabled === 'boolean'
+            ? { photosEnabled: payload.party.photosEnabled }
+            : {}),
+          ...(typeof payload.party.autoDjEnabled === 'boolean'
+            ? { autoDjEnabled: payload.party.autoDjEnabled }
             : {}),
         };
       }

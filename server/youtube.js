@@ -1,6 +1,51 @@
 import ytSearch from 'yt-search';
 
 export const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+export const PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+
+/**
+ * Extracts a YouTube Playlist ID (?list=...) from a URL, ignoring dynamic RD radio mixes.
+ */
+export function parseYouTubePlaylistId(input) {
+  if (typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  if (/^(PL|OLAK|UU|FL|LL)[A-Za-z0-9_-]{8,60}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  let url;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    if (/^(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(trimmed)) {
+      try {
+        url = new URL(`https://${trimmed}`);
+      } catch {
+        return null;
+      }
+    } else {
+      return null;
+    }
+  }
+
+  const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+  if (
+    host !== 'youtube.com' &&
+    host !== 'm.youtube.com' &&
+    host !== 'music.youtube.com' &&
+    host !== 'youtu.be'
+  ) {
+    return null;
+  }
+
+  const listId = url.searchParams.get('list');
+  if (!listId || !PLAYLIST_ID_RE.test(listId) || /^RD/i.test(listId)) {
+    return null;
+  }
+  return listId;
+}
 
 /**
  * Extracts an 11-character YouTube video ID from a URL or raw ID.
@@ -151,5 +196,52 @@ export async function resolveYouTubeVideo(urlOrId) {
     thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
     isLive: false,
     url: `https://www.youtube.com/watch?v=${videoId}`,
+  };
+}
+
+/**
+ * Resolves videos inside a public YouTube Playlist (capped at limit, default 25).
+ */
+export async function resolveYouTubePlaylist(urlOrId, { limit = 25 } = {}) {
+  const listId = parseYouTubePlaylistId(urlOrId);
+  if (!listId) {
+    const err = new Error('ลิงก์เพลย์ลิสต์ YouTube ไม่ถูกต้อง');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const cap = Math.min(25, Math.max(1, Number(limit) || 25));
+  const res = await ytSearch({ listId });
+  const rawVideos = Array.isArray(res?.videos) ? res.videos : [];
+
+  const seen = new Set();
+  const videos = [];
+  for (const v of rawVideos) {
+    if (!v || !YOUTUBE_ID_RE.test(v.videoId || '') || seen.has(v.videoId)) continue;
+    seen.add(v.videoId);
+    videos.push({
+      videoId: v.videoId,
+      title: v.title || `YouTube (${v.videoId})`,
+      channel: v.author?.name || res?.author?.name || 'YouTube',
+      durationText: v.duration?.timestamp || v.timestamp || '',
+      durationSeconds: Number(v.duration?.seconds || v.seconds) || 0,
+      thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+      url: `https://www.youtube.com/watch?v=${v.videoId}`,
+    });
+    if (videos.length >= cap) break;
+  }
+
+  if (videos.length === 0) {
+    const err = new Error('ไม่พบวิดีโอในเพลย์ลิสต์นี้ (อาจเป็นเพลย์ลิสต์ส่วนตัว)');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  return {
+    listId,
+    title: res?.title || 'YouTube Playlist',
+    author: res?.author?.name || 'YouTube',
+    totalCount: rawVideos.length,
+    videos,
   };
 }

@@ -57,6 +57,8 @@ export function SettingsPanel({
     reactionsEnabled: true,
     soundboardEnabled: true,
     reactionCooldownEnabled: true,
+    photosEnabled: true,
+    autoDjEnabled: false,
   };
   const currentTheme = state?.settings?.theme || 'newyear';
   const joinUrl = state?.network?.activeUrl || window.location.origin;
@@ -301,6 +303,16 @@ export function SettingsPanel({
             label="เปิดคูลดาวน์กันสแปม (ส่งได้ 1 ครั้ง / 3 วินาที)"
             checked={party.reactionCooldownEnabled !== false}
             onToggle={() => toggleParty('reactionCooldownEnabled')}
+          />
+          <SettingToggleRow
+            label="เปิดส่งรูปโพลารอยด์ขึ้นจอทีวี (📸)"
+            checked={party.photosEnabled !== false}
+            onToggle={() => toggleParty('photosEnabled')}
+          />
+          <SettingToggleRow
+            label="เปิดโหมด Auto-DJ (สุ่มเล่นจากประวัติเมื่อคิวว่าง)"
+            checked={Boolean(party.autoDjEnabled)}
+            onToggle={() => toggleParty('autoDjEnabled')}
           />
         </div>
       </details>

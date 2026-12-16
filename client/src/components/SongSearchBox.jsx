@@ -1,13 +1,26 @@
 import { useEffect, useState } from 'react';
-import { Link2, MessageSquareText, Plus, Search } from 'lucide-react';
+import { Link2, ListPlus, MessageSquareText, Plus, Search, Shuffle } from 'lucide-react';
 
 function looksLikeYouTubeUrl(val) {
   const s = val.trim();
   return /(youtube\.com|youtu\.be)\//i.test(s);
 }
 
+function hasYouTubePlaylistParam(val) {
+  const s = val.trim();
+  if (!looksLikeYouTubeUrl(s)) return false;
+  const match = /[?&]list=([A-Za-z0-9_-]{10,64})/i.exec(s);
+  return Boolean(match && !/^RD/i.test(match[1]));
+}
+
+function hasSingleVideoHint(val) {
+  const s = val.trim();
+  return /[?&]v=[A-Za-z0-9_-]{11}/i.test(s) || /youtu\.be\/[A-Za-z0-9_-]{11}/i.test(s);
+}
+
 export function SongSearchBox({
   onAddSong,
+  onAddBatch,
   placeholder = 'พิมพ์ชื่อเพลง / MV หรือวางลิงก์ YouTube...',
   compact = false,
   targetLabel = '',
@@ -19,6 +32,8 @@ export function SongSearchBox({
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState([]);
   const [resolvedVideo, setResolvedVideo] = useState(null);
+  const [resolvedPlaylist, setResolvedPlaylist] = useState(null);
+  const [addingPlaylist, setAddingPlaylist] = useState(false);
   const [addedIds, setAddedIds] = useState({});
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -26,35 +41,73 @@ export function SongSearchBox({
     const trimmed = query.trim();
     if (!trimmed || !looksLikeYouTubeUrl(trimmed)) {
       setResolvedVideo(null);
+      setResolvedPlaylist(null);
       return;
     }
     let cancelled = false;
     setSearching(true);
     setErrorMsg('');
-    fetch('/api/resolve-url', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: trimmed }),
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((data) => {
-        if (!cancelled && data?.video) {
-          setResolvedVideo(data.video);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setResolvedVideo(null);
-          setErrorMsg('ไม่พบวิดีโอจากลิงก์นี้');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setSearching(false);
-      });
+
+    const isPlaylist = hasYouTubePlaylistParam(trimmed);
+    const hasVideo = hasSingleVideoHint(trimmed);
+
+    const tasks = [];
+    if (isPlaylist && onAddBatch) {
+      tasks.push(
+        fetch('/api/resolve-playlist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: trimmed, limit: 25 }),
+        })
+          .then((r) => (r.ok ? r.json() : r.json().then((d) => Promise.reject(d))))
+          .then((data) => {
+            if (!cancelled) setResolvedPlaylist(data?.playlist || null);
+          })
+          .catch((err) => {
+            if (!cancelled) {
+              setResolvedPlaylist(null);
+              if (!hasVideo) {
+                setErrorMsg(err?.error || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ');
+              }
+            }
+          })
+      );
+    } else {
+      setResolvedPlaylist(null);
+    }
+
+    if (!isPlaylist || hasVideo) {
+      tasks.push(
+        fetch('/api/resolve-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: trimmed }),
+        })
+          .then((r) => (r.ok ? r.json() : Promise.reject()))
+          .then((data) => {
+            if (!cancelled && data?.video) {
+              setResolvedVideo(data.video);
+            }
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setResolvedVideo(null);
+              if (!isPlaylist) setErrorMsg('ไม่พบวิดีโอจากลิงก์นี้');
+            }
+          })
+      );
+    } else {
+      setResolvedVideo(null);
+    }
+
+    Promise.all(tasks).finally(() => {
+      if (!cancelled) setSearching(false);
+    });
+
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, onAddBatch]);
 
   const runSearch = async (e, overrideKaraoke) => {
     e?.preventDefault();
@@ -182,6 +235,49 @@ export function SongSearchBox({
         <p style={{ color: 'var(--crimson)', fontSize: 'var(--text-sm)', margin: 0 }}>
           {errorMsg}
         </p>
+      )}
+
+      {resolvedPlaylist && onAddBatch && (
+        <div className="surface-panel" style={{ padding: 14, borderColor: 'var(--border-gold)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--champagne)', fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 4 }}>
+            <ListPlus size={16} />
+            YouTube Playlist ({resolvedPlaylist.videos.length} เพลง)
+          </div>
+          <div style={{ fontWeight: 600, marginBottom: 2 }}>{resolvedPlaylist.title}</div>
+          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 10 }}>
+            {resolvedPlaylist.author} • เพิ่มเข้าคิวได้สูงสุด 25 เพลงต่อครั้ง
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ minHeight: 42, fontSize: 'var(--text-sm)' }}
+              disabled={addingPlaylist}
+              onClick={async () => {
+                setAddingPlaylist(true);
+                await onAddBatch(resolvedPlaylist.videos, false);
+                setAddingPlaylist(false);
+              }}
+            >
+              <Plus size={16} />
+              เพิ่มทั้งหมด ({resolvedPlaylist.videos.length})
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 42, fontSize: 'var(--text-sm)' }}
+              disabled={addingPlaylist}
+              onClick={async () => {
+                setAddingPlaylist(true);
+                await onAddBatch(resolvedPlaylist.videos, true);
+                setAddingPlaylist(false);
+              }}
+            >
+              <Shuffle size={15} />
+              สุ่มแล้วเพิ่ม
+            </button>
+          </div>
+        </div>
       )}
 
       {resolvedVideo && (

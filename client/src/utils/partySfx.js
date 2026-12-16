@@ -12,6 +12,31 @@ function getSfxCtx() {
 }
 
 /**
+ * Crisp mechanical tick sound for Spin Wheel animation.
+ */
+export function playWheelTick() {
+  try {
+    const ctx = getSfxCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.035);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.14, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.05);
+  } catch {
+    // ignore
+  }
+}
+
+/**
  * Synthesizes offline-safe party soundboard effects using WebAudio API.
  */
 export function playPartySfx(kind) {

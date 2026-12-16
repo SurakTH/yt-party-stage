@@ -50,6 +50,7 @@ karaoke/
 | `GET` | `/api/state` | คืนค่า Public State ปัจจุบัน (คัด `hostPin` ออกเสมอ) |
 | `GET` | `/api/search?q=...&karaoke=0\|1` | ค้นหาวิดีโอ YouTube ผ่าน `yt-search` (ค่าเริ่มต้นค้นหาทั้งหมด) |
 | `POST` | `/api/resolve-url` | แปลงลิงก์/ID YouTube เป็น metadata วิดีโอ (รองรับ oEmbed fallback) |
+| `POST` | `/api/resolve-playlist` | ดึงรายการวิดีโอจากลิงก์ YouTube Playlist (สูงสุด 25 เพลง, ไม่รวม RD mix) |
 | `GET` | `/api/auth/status` | ตรวจว่าเครื่องที่เรียกเป็น `localhost` ที่ปลดล็อกอัตโนมัติหรือไม่ |
 | `POST` | `/api/auth/verify-pin` | ตรวจสอบ Host PIN (มี Rate Limit 10 ครั้งผิด → HTTP `429`) |
 | `POST` | `/api/upload-bg` | อัปโหลดรูปพื้นหลัง PNG/JPG/WebP (Base64 data URL ≤ 5 MB) สำหรับหน้าพักหรือ Custom Screen |
@@ -69,9 +70,13 @@ karaoke/
 | `tv:song-error` | TV | บันทึก Error Code จาก YouTube IFrame (เช่น Error 101/150) |
 | `tv:test-countdown` | Host | สั่งทดสอบนับถอยหลัง 10 วินาทีกลางจอ TV |
 | `tv:announce` | Host | ส่งข้อความประกาศด่วน (`message`) ขึ้นจอ TV พร้อมหรี่เสียงเพลง + สิริอ่าน |
+| `tv:spin-wheel` | Host | สุ่มผู้โชคดีจาก `items[]` ฝั่ง Server แล้วส่ง `event:spin-wheel` ไปจอ TV |
+| `tv:show-wrapped` | Host | สั่งจอ TV แสดงหน้าสรุปสถิติปาร์ตี้คืนนี้ (`Party Wrapped`) |
 | `party:react` | ทุกคน | ส่งอีโมจิเชียร์ (`🔥 👏 ❤️ 🎉 🎤`) และ/หรือเสียงเอฟเฟกต์ (`applause`, `airhorn`, `firework`, `cheer`) |
+| `party:photo` | ทุกคน | ส่งรูปโพลารอยด์ย่อขนาดแล้ว (base64 ≤ 480KB) ขึ้นมุมล่างขวาจอ TV |
 | `history:clear` | Host | ล้างประวัติเพลงที่เล่นไปแล้วในคืนนี้ |
 | `queue:add` | ทุกคน | เพิ่มเพลงเข้าคิว (`queueKey` ปัจจุบันหรือจองล่วงหน้าในกิจกรรมอื่น) |
+| `queue:add-batch` | ทุกคน | เพิ่มเพลย์ลิสต์เข้าคิวทีเดียวสูงสุด 25 เพลง (`shuffle`, ไม่ขัดจังหวะเพลงจริง) |
 | `queue:remove` | เจ้าของ / Host | ลบเพลง (แขกลบได้เฉพาะ `clientId` ตัวเอง) |
 | `queue:reorder` | ทุกคน | ย้ายลำดับเพลงในคิว (`fromIndex`, `toIndex`, `queueKey`) |
 | `queue:play-next` | ทุกคน | ดันเพลงขึ้นหัวคิว (`ลัดคิว`) |
@@ -98,6 +103,9 @@ karaoke/
 | `event:test-countdown` | สั่งจอ TV เริ่มการทดสอบนับถอยหลัง 10 วินาที |
 | `event:announce` | ส่งข้อความประกาศด่วนจาก Host (`{ id, message, at }`) ไปยังจอ TV |
 | `event:reaction` | ส่งอีโมจิเชียร์และ/หรือเสียงเอฟเฟกต์ไปยังจอ TV |
+| `event:spin-wheel` | ส่งผลสุ่มวงล้อ (`title`, `items`, `winnerIndex`, `winner`) ไปหมุนบนจอ TV |
+| `event:show-wrapped` | สั่งจอ TV เปิดหน้าสรุปสถิติปาร์ตี้คืนนี้ |
+| `event:photo` | ส่งรูปโพลารอยด์ (`dataUrl`, `caption`, `senderName`) ไปแสดงมุมล่างขวาจอ TV |
 
 ---
 
