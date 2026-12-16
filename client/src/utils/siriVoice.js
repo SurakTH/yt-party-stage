@@ -1,4 +1,5 @@
-let sharedAudioCtx = null;
+import { ensureAudioReady } from './audioEngine.js';
+
 let cachedVoices = [];
 let activeUtterance = null;
 
@@ -16,23 +17,11 @@ if (typeof window !== 'undefined' && window.speechSynthesis) {
   window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
 }
 
-function getAudioCtx() {
-  if (typeof window === 'undefined') return null;
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return null;
-  if (!sharedAudioCtx) {
-    sharedAudioCtx = new Ctx();
-  }
-  if (sharedAudioCtx.state === 'suspended') {
-    sharedAudioCtx.resume().catch(() => {});
-  }
-  return sharedAudioCtx;
-}
-
-export function playChime(kind = 'notice') {
+export async function playChime(kind = 'notice') {
   try {
-    const ctx = getAudioCtx();
-    if (!ctx) return;
+    const audio = await ensureAudioReady();
+    if (!audio) return;
+    const { ctx, masterOut } = audio;
 
     const notes =
       kind === 'celebrate'
@@ -52,11 +41,11 @@ export function playChime(kind = 'notice') {
 
       const t0 = ctx.currentTime + idx * step;
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(kind === 'tick' ? 0.12 : 0.16, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(kind === 'tick' ? 0.2 : 0.26, t0 + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(masterOut);
       osc.start(t0);
       osc.stop(t0 + dur + 0.02);
     });
@@ -71,13 +60,17 @@ export function pickThaiVoice() {
     cachedVoices.length > 0
       ? cachedVoices
       : window.speechSynthesis.getVoices() || [];
-  const preferred = voices.find(
-    (v) =>
-      /th/i.test(v.lang) &&
-      /(kanya|narisa|siri|premwadee|niwat)/i.test(v.name)
+  const thaiVoices = voices.filter((v) => /^th/i.test(v.lang));
+  if (thaiVoices.length === 0) return null;
+
+  const preferredRe = /(kanya|narisa|premwadee|niwat)/i;
+  return (
+    thaiVoices.find((v) => v.localService && preferredRe.test(v.name)) ||
+    thaiVoices.find((v) => v.localService && !/siri/i.test(v.name)) ||
+    thaiVoices.find((v) => v.localService) ||
+    thaiVoices.find((v) => preferredRe.test(v.name)) ||
+    thaiVoices[0]
   );
-  if (preferred) return preferred;
-  return voices.find((v) => /^th/i.test(v.lang)) || null;
 }
 
 /**
@@ -184,6 +177,7 @@ export function speakThai(
   let speakDelayTimer = null;
   let chunkWatchdog = null;
   let safetyTimer = null;
+  let keepAliveTimer = null;
 
   const clearChunkTimers = () => {
     if (speakDelayTimer) {
@@ -201,6 +195,10 @@ export function speakThai(
     if (safetyTimer) {
       clearTimeout(safetyTimer);
       safetyTimer = null;
+    }
+    if (keepAliveTimer) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
     }
   };
 
@@ -277,18 +275,20 @@ export function speakThai(
         if (chunkStarted || finished) return;
         if (!retriedDefaultVoice) {
           try {
-            window.speechSynthesis.cancel();
+            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+              window.speechSynthesis.cancel();
+            }
           } catch {
             // ignore
           }
-          speakDelayTimer = setTimeout(() => speakChunk(index, true), 65);
+          speakDelayTimer = setTimeout(() => speakChunk(index, true), 120);
         } else if (index === 0) {
           // Browser silently blocked TTS completely: keep pop-up readable briefly, then close
           speakDelayTimer = setTimeout(finish, 2500);
         } else {
           speakChunk(index + 1, false);
         }
-      }, 3500);
+      }, 1800);
 
       notifyStartOnce();
       window.speechSynthesis.resume?.();
@@ -305,15 +305,19 @@ export function speakThai(
   try {
     const effectiveMaxWait = Math.max(maxWaitMs, chunks.length * 10000);
     safetyTimer = setTimeout(finish, effectiveMaxWait);
+    keepAliveTimer = setInterval(() => {
+      if (!finished && window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+        window.speechSynthesis.resume?.();
+      }
+    }, 4000);
 
-    const needDelay =
-      cancelPrev &&
-      (window.speechSynthesis.speaking || window.speechSynthesis.pending);
-    if (cancelPrev) {
+    const wasActive =
+      window.speechSynthesis.speaking ||
+      window.speechSynthesis.pending ||
+      window.speechSynthesis.paused;
+    if (cancelPrev && wasActive) {
       window.speechSynthesis.cancel();
-    }
-    if (needDelay) {
-      speakDelayTimer = setTimeout(() => speakChunk(0, false), 65);
+      speakDelayTimer = setTimeout(() => speakChunk(0, false), 120);
     } else {
       speakChunk(0, false);
     }
@@ -337,25 +341,42 @@ export function speakCountdownDigit(num, { onStart, onEnd } = {}) {
   playChime('tick');
   if (typeof window === 'undefined' || !window.speechSynthesis) return;
   try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(String(num));
-    utter.lang = 'th-TH';
-    utter.rate = 1.15;
-    utter.pitch = 1.05;
-    const voice = pickThaiVoice();
-    if (voice) utter.voice = voice;
-    activeUtterance = utter;
-    utter.onstart = () => onStart?.();
-    utter.onend = () => {
-      activeUtterance = null;
-      onEnd?.();
+    const wasActive =
+      window.speechSynthesis.speaking ||
+      window.speechSynthesis.pending ||
+      window.speechSynthesis.paused;
+    if (wasActive) {
+      window.speechSynthesis.cancel();
+    }
+    const startSpeak = () => {
+      try {
+        const utter = new SpeechSynthesisUtterance(String(num));
+        utter.lang = 'th-TH';
+        utter.rate = 1.15;
+        utter.pitch = 1.05;
+        const voice = pickThaiVoice();
+        if (voice) utter.voice = voice;
+        activeUtterance = utter;
+        utter.onstart = () => onStart?.();
+        utter.onend = () => {
+          activeUtterance = null;
+          onEnd?.();
+        };
+        utter.onerror = () => {
+          activeUtterance = null;
+          onEnd?.();
+        };
+        window.speechSynthesis.resume?.();
+        window.speechSynthesis.speak(utter);
+      } catch {
+        onEnd?.();
+      }
     };
-    utter.onerror = () => {
-      activeUtterance = null;
-      onEnd?.();
-    };
-    window.speechSynthesis.resume?.();
-    window.speechSynthesis.speak(utter);
+    if (wasActive) {
+      setTimeout(startSpeak, 40);
+    } else {
+      startSpeak();
+    }
   } catch {
     onEnd?.();
   }

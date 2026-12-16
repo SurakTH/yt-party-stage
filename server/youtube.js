@@ -306,10 +306,17 @@ export function parseYouTubeId(input) {
   try {
     url = new URL(trimmed);
   } catch {
-    // Retry with https:// prefix if user pasted e.g. "youtu.be/abc12345678"
-    if (/^(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(trimmed)) {
+    // Retry with https:// prefix or extract YouTube URL embedded in chat text
+    const embeddedMatch =
+      /(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com\/\S+|youtu\.be\/\S+)/i.exec(
+        trimmed
+      );
+    if (embeddedMatch) {
+      const candidateUrl = /^https?:\/\//i.test(embeddedMatch[0])
+        ? embeddedMatch[0]
+        : `https://${embeddedMatch[0]}`;
       try {
-        url = new URL(`https://${trimmed}`);
+        url = new URL(candidateUrl);
       } catch {
         return null;
       }

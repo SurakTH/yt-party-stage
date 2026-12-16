@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 
 let ytApiPromise = null;
+let tabAutoplayUnlocked = false;
 
 function loadYouTubeIframeApi() {
   if (typeof window === 'undefined') return Promise.reject();
@@ -51,8 +52,8 @@ export function YouTubeStage({
   const currentVideoRef = useRef('');
   const currentNonceRef = useRef(playbackNonce);
   const watchdogRef = useRef(null);
+  const retryTimerRef = useRef(null);
   const lastSeekNonceRef = useRef(0);
-  const hasPlayedUnmutedRef = useRef(false);
   const endedKeyRef = useRef('');
   const lastSentProgressRef = useRef({ videoId: '', sec: -1, dur: -1 });
   const latestPropsRef = useRef({
@@ -86,6 +87,10 @@ export function YouTubeStage({
   const [needsUnmute, setNeedsUnmute] = useState(false);
 
   function clearWatchdog() {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     if (watchdogRef.current) {
       clearTimeout(watchdogRef.current);
       watchdogRef.current = null;
@@ -94,17 +99,32 @@ export function YouTubeStage({
 
   function armAutoplayWatchdog(player) {
     clearWatchdog();
-    if (!player || !latestPropsRef.current.isPlaying || hasPlayedUnmutedRef.current) return;
+    if (!player || !latestPropsRef.current.isPlaying) return;
 
+    // Stage 1 (1.5s): recover stuck UNSTARTED/PAUSED/CUED video WITHOUT muting
+    retryTimerRef.current = setTimeout(() => {
+      try {
+        if (!latestPropsRef.current.isPlaying) return;
+        const st = player.getPlayerState?.();
+        if (st === -1 || st === 5 || st === 2 || st === undefined) {
+          player.playVideo();
+        }
+      } catch {
+        // ignore
+      }
+    }, 1500);
+
+    // Stage 2 (3.5s): if browser still blocks unmuted autoplay, fall back to muted playback + prompt
     watchdogRef.current = setTimeout(() => {
       try {
-        if (!latestPropsRef.current.isPlaying || hasPlayedUnmutedRef.current) return;
+        if (!latestPropsRef.current.isPlaying) return;
         const st = player.getPlayerState?.();
-        // If browser blocked unmuted autoplay (-1 UNSTARTED, 5 CUED, or 2 PAUSED)
         if (st === -1 || st === 5 || st === 2 || st === undefined) {
-          player.mute();
-          player.playVideo();
-          setNeedsUnmute(true);
+          if (!tabAutoplayUnlocked || st === -1 || st === 5 || st === 2 || st === undefined) {
+            player.mute();
+            player.playVideo();
+            setNeedsUnmute(true);
+          }
         }
       } catch {
         // ignore
@@ -179,7 +199,7 @@ export function YouTubeStage({
               latest.onPlaying?.();
               try {
                 if (!e.target.isMuted?.()) {
-                  hasPlayedUnmutedRef.current = true;
+                  tabAutoplayUnlocked = true;
                   setNeedsUnmute(false);
                 }
               } catch {
@@ -377,6 +397,7 @@ export function YouTubeStage({
         getEffectiveVolume(latestPropsRef.current.volume, latestPropsRef.current.ducked)
       );
       player.playVideo();
+      tabAutoplayUnlocked = true;
       setNeedsUnmute(false);
     } catch {
       // ignore

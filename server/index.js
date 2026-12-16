@@ -325,6 +325,8 @@ export function createKaraokeServer(options = {}) {
 
     if (nextEval.effectiveMode === 'youtube_live') {
       store.state.playerState.isPlaying = true;
+      store.state.playerState.lastError = null;
+      store.state.playerState.playbackNonce += 1;
       lastPlayerProgress = {
         videoId: nextEval.activeSlot?.youtubeVideoId || '',
         currentTime: 0,
@@ -1243,6 +1245,10 @@ export function createKaraokeServer(options = {}) {
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
       const prevEval = lastScheduleEval;
+      const prevLiveVideoId =
+        prevEval.effectiveMode === 'youtube_live'
+          ? prevEval.activeSlot?.youtubeVideoId || ''
+          : '';
       store.state.schedule = sanitizeScheduleSlots(payload.slots);
       store.state.scheduleRuntime.extendedSlotId = null;
       store.state.scheduleRuntime.extendMinutes = 0;
@@ -1256,12 +1262,22 @@ export function createKaraokeServer(options = {}) {
       );
       const prevSlotId = prevEval.activeSlot?.id || null;
       const nextSlotId = lastScheduleEval.activeSlot?.id || null;
-      if (prevSlotId !== nextSlotId || prevEval.effectiveMode !== lastScheduleEval.effectiveMode) {
+      const nextLiveVideoId =
+        lastScheduleEval.effectiveMode === 'youtube_live'
+          ? lastScheduleEval.activeSlot?.youtubeVideoId || ''
+          : '';
+      const slotOrModeChanged =
+        prevSlotId !== nextSlotId || prevEval.effectiveMode !== lastScheduleEval.effectiveMode;
+      const liveVideoChanged = Boolean(nextLiveVideoId && prevLiveVideoId !== nextLiveVideoId);
+
+      if (slotOrModeChanged || liveVideoChanged) {
         applyActivityQueueTransition(prevEval, lastScheduleEval);
-        io.emit('schedule:transition', {
-          mode: lastScheduleEval.effectiveMode,
-          slot: lastScheduleEval.activeSlot,
-        });
+        if (slotOrModeChanged) {
+          io.emit('schedule:transition', {
+            mode: lastScheduleEval.effectiveMode,
+            slot: lastScheduleEval.activeSlot,
+          });
+        }
       }
       store.save();
       broadcastState();
@@ -1289,6 +1305,15 @@ export function createKaraokeServer(options = {}) {
         store.state.scheduleRuntime
       );
       applyActivityQueueTransition(prevEval, lastScheduleEval);
+      if (
+        prevEval.activeSlot?.id !== lastScheduleEval.activeSlot?.id ||
+        prevEval.effectiveMode !== lastScheduleEval.effectiveMode
+      ) {
+        io.emit('schedule:transition', {
+          mode: lastScheduleEval.effectiveMode,
+          slot: lastScheduleEval.activeSlot,
+        });
+      }
       store.save();
       broadcastState();
       ack?.({ ok: true });

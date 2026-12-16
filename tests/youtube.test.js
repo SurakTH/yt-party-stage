@@ -23,6 +23,7 @@ test('parseYouTubeId extracts valid 11-char IDs from all YouTube URL formats', (
   assert.equal(parseYouTubeId(`https://www.youtube.com/live/${id}?feature=share`), id);
   assert.equal(parseYouTubeId(`https://www.youtube.com/shorts/${id}`), id);
   assert.equal(parseYouTubeId(`https://www.youtube.com/embed/${id}`), id);
+  assert.equal(parseYouTubeId(`เปิดเพลงนี้หน่อย https://youtu.be/${id} ขอบคุณ`), id);
 });
 
 test('parseYouTubeId rejects invalid inputs and non-YouTube URLs', () => {

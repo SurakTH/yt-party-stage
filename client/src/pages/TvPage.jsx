@@ -42,8 +42,9 @@ import { TvWrappedOverlay } from '../components/TvWrappedOverlay.jsx';
 import { YouTubeStage } from '../components/YouTubeStage.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
 import { getTargetCountdownSeconds, isSlotPassedInPartyDay } from '../utils/partyTime.js';
+import { isAudioUnlocked, unlockAudioEngine } from '../utils/audioEngine.js';
 import { playPartySfx } from '../utils/partySfx.js';
-import { speakCountdownDigit, speakThai } from '../utils/siriVoice.js';
+import { playChime, speakCountdownDigit, speakThai } from '../utils/siriVoice.js';
 
 function formatTimer(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return '';
@@ -127,6 +128,7 @@ export function TvPage() {
   const [showSpinModal, setShowSpinModal] = useState(false);
   const [duplicateConfirm, setDuplicateConfirm] = useState(null);
   const [activityPausedForSiri, setActivityPausedForSiri] = useState(false);
+  const [audioUnlocked, setAudioUnlocked] = useState(() => isAudioUnlocked());
 
   // Test Countdown (10..1 -> 0 celebration)
   const [testCountdown, setTestCountdown] = useState(null); // { title, siriMessage, seconds }
@@ -173,6 +175,21 @@ export function TvPage() {
     scheduleEnabled: Boolean(scheduleState?.enabled),
     freeplayShowSongPopup: state?.settings?.freeplayShowSongPopup !== false,
   };
+
+  // Unlock shared WebAudio + SpeechSynthesis on first user interaction anywhere on TV
+  useEffect(() => {
+    if (audioUnlocked) return;
+    const tryUnlock = async () => {
+      const ok = await unlockAudioEngine();
+      if (ok) setAudioUnlocked(true);
+    };
+    window.addEventListener('pointerdown', tryUnlock, { passive: true });
+    window.addEventListener('keydown', tryUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', tryUnlock);
+      window.removeEventListener('keydown', tryUnlock);
+    };
+  }, [audioUnlocked]);
 
   // Cleanup timers/speech ONLY on TvPage unmount
   useEffect(() => {
@@ -242,11 +259,19 @@ export function TvPage() {
     if (ev.sfx && state?.settings?.party?.soundboardEnabled !== false) {
       playPartySfx(ev.sfx);
     }
-    if (ev.emoji && state?.settings?.party?.reactionsEnabled !== false) {
+    const sfxBadges = {
+      applause: '👏 ปรบมือ',
+      airhorn: '🎺 แตรปาร์ตี้',
+      firework: '🎆 พลุ',
+      cheer: '🎉 เฮ!',
+    };
+    const visualEmoji =
+      ev.emoji || (ev.sfx && state?.settings?.party?.soundboardEnabled !== false ? sfxBadges[ev.sfx] : '');
+    if (visualEmoji && state?.settings?.party?.reactionsEnabled !== false) {
       const offsetRight = Math.floor(Math.random() * 110);
       const item = {
         id: ev.id || `${Date.now()}-${Math.random()}`,
-        emoji: ev.emoji,
+        emoji: visualEmoji,
         senderName: ev.senderName || '',
         offsetRight,
       };
@@ -408,7 +433,7 @@ export function TvPage() {
       return;
     }
 
-    if (welcomeSplash || activityPausedForSiri) return;
+    if (welcomeSplash || activityPausedForSiri || announcePopup || activeSpin) return;
 
     const songKey = `song:${nowPlaying.id}`;
     if (lastPopupKeyRef.current === songKey) return;
@@ -491,6 +516,8 @@ export function TvPage() {
     activeSlot?.youtubeVideoId,
     welcomeSplash,
     activityPausedForSiri,
+    announcePopup,
+    activeSpin,
   ]);
 
   // Auto-skip countdown for unembeddable karaoke video when queue has next song
@@ -564,21 +591,10 @@ export function TvPage() {
     if (lastSpokenDigitRef.current === countdownRemaining) return;
     lastSpokenDigitRef.current = countdownRemaining;
 
-    if (countdownRemaining === 10) {
-      const targetTitle =
-        scheduleState?.nextTransitionTitle || nextSlot?.title || 'ช่วงเวลาใหม่';
-      speakThai(`สิบวินาทีสุดท้าย ก่อนเข้าสู่ ${targetTitle}`, {
-        chime: 'tick',
-        rate: 1.05,
-        onStart: () => setSiriDucking(true),
-        onEnd: () => setSiriDucking(false),
-      });
-    } else {
-      speakCountdownDigit(countdownRemaining, {
-        onStart: () => setSiriDucking(true),
-        onEnd: () => setSiriDucking(false),
-      });
-    }
+    speakCountdownDigit(countdownRemaining, {
+      onStart: () => setSiriDucking(true),
+      onEnd: () => setSiriDucking(false),
+    });
   }, [
     isRealCountdown10,
     countdownRemaining,
@@ -609,19 +625,10 @@ export function TvPage() {
 
     const { voiceCfg: vCfg } = latestRef.current;
     if (vCfg.enabled && vCfg.announceCountdown10) {
-      if (testCountdown.seconds === 10) {
-        speakThai(`สิบวินาทีสุดท้าย ก่อนเข้าสู่ช่วง ${testCountdown.title}`, {
-          chime: 'tick',
-          rate: 1.05,
-          onStart: () => setSiriDucking(true),
-          onEnd: () => setSiriDucking(false),
-        });
-      } else {
-        speakCountdownDigit(testCountdown.seconds, {
-          onStart: () => setSiriDucking(true),
-          onEnd: () => setSiriDucking(false),
-        });
-      }
+      speakCountdownDigit(testCountdown.seconds, {
+        onStart: () => setSiriDucking(true),
+        onEnd: () => setSiriDucking(false),
+      });
     }
 
     const t = setTimeout(() => {
@@ -1298,6 +1305,33 @@ export function TvPage() {
   return (
     <>
       {toast && <div className="toast-banner">{toast}</div>}
+
+      {!audioUnlocked && (
+        <button
+          type="button"
+          className="btn-primary"
+          style={{
+            position: 'fixed',
+            top: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 52,
+            padding: '10px 20px',
+            boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
+          }}
+          onClick={async () => {
+            const ok = await unlockAudioEngine();
+            if (ok) {
+              setAudioUnlocked(true);
+              playChime('notice');
+              showToast('เปิดเสียงสิริและเอฟเฟกต์ปาร์ตี้พร้อมแล้ว!');
+            }
+          }}
+        >
+          <Volume2 size={18} />
+          แตะ 1 ครั้งเพื่อเปิดเสียงสิริ เอฟเฟกต์ และเล่นอัตโนมัติ
+        </button>
+      )}
 
       {/* Custom Screen Mode */}
       {effectiveMode === 'custom_screen' && activeSlot ? (

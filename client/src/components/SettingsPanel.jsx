@@ -14,6 +14,8 @@ import {
   Wifi,
 } from 'lucide-react';
 import { QrCodeBox } from './QrCodeBox.jsx';
+import { unlockAudioEngine } from '../utils/audioEngine.js';
+import { playPartySfx } from '../utils/partySfx.js';
 import { speakThai } from '../utils/siriVoice.js';
 
 const THEMES = [
@@ -256,14 +258,26 @@ export function SettingsPanel({
             <button
               type="button"
               className="btn-secondary"
-              onClick={() =>
+              onClick={async () => {
+                await unlockAudioEngine();
                 speakThai('สวัสดีปีใหม่ 2027 ค่ะ อีกสักครู่จะเข้าสู่ช่วงเคาน์ดาวน์ดูพลุแล้วนะคะ', {
                   chime: 'notice',
-                })
-              }
+                });
+              }}
             >
               <BellRing size={16} color="var(--champagne)" />
               ลองฟังเสียงสิริ (เครื่องนี้)
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={async () => {
+                await unlockAudioEngine();
+                playPartySfx('airhorn');
+              }}
+            >
+              <Volume2 size={16} color="var(--champagne)" />
+              ลองเสียงเอฟเฟกต์
             </button>
             {triggerTestCountdown && (
               <button

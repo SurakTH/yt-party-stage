@@ -948,6 +948,45 @@ test('Audit hardening: YouTube rate limiter returns 429, Auto-DJ auto-starts whe
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(srv.store.state.nowPlaying?.id, secondSongId);
     assert.equal(srv.store.state.nowPlaying?.title, 'Same Video Round 2');
+
+    // 5. Saving/updating youtubeUrl in an already-active youtube_live slot sets isPlaying = true & bumps playbackNonce
+    await emitWithAck(guest, 'schedule:save', {
+      pin: '1234',
+      slots: [
+        {
+          id: 'live-now',
+          title: 'Live All Day',
+          startTime: '00:00',
+          endTime: '23:59',
+          mode: 'youtube_live',
+          transitionMode: 'hard_cut',
+          youtubeUrl: '',
+          enabled: true,
+        },
+      ],
+    });
+    await emitWithAck(guest, 'schedule:toggle-enabled', { pin: '1234', enabled: true });
+    await emitWithAck(guest, 'player:command', { pin: '1234', command: 'pause' });
+    assert.equal(srv.store.state.playerState.isPlaying, false);
+    const nonceBefore = srv.store.state.playerState.playbackNonce;
+
+    await emitWithAck(guest, 'schedule:save', {
+      pin: '1234',
+      slots: [
+        {
+          id: 'live-now',
+          title: 'Live All Day',
+          startTime: '00:00',
+          endTime: '23:59',
+          mode: 'youtube_live',
+          transitionMode: 'hard_cut',
+          youtubeUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          enabled: true,
+        },
+      ],
+    });
+    assert.equal(srv.store.state.playerState.isPlaying, true);
+    assert.ok(srv.store.state.playerState.playbackNonce > nonceBefore);
   } finally {
     tv.disconnect();
     guest.disconnect();

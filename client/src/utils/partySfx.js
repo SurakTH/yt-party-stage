@@ -1,23 +1,13 @@
-let sfxAudioCtx = null;
-
-function getSfxCtx() {
-  if (typeof window === 'undefined') return null;
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return null;
-  if (!sfxAudioCtx) sfxAudioCtx = new Ctx();
-  if (sfxAudioCtx.state === 'suspended') {
-    sfxAudioCtx.resume().catch(() => {});
-  }
-  return sfxAudioCtx;
-}
+import { ensureAudioReady } from './audioEngine.js';
 
 /**
  * Crisp mechanical tick sound for Spin Wheel animation.
  */
-export function playWheelTick() {
+export async function playWheelTick() {
   try {
-    const ctx = getSfxCtx();
-    if (!ctx) return;
+    const audio = await ensureAudioReady();
+    if (!audio) return;
+    const { ctx, masterOut } = audio;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -25,10 +15,10 @@ export function playWheelTick() {
     osc.frequency.setValueAtTime(920, now);
     osc.frequency.exponentialRampToValueAtTime(340, now + 0.035);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.14, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.24, now + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(masterOut);
     osc.start(now);
     osc.stop(now + 0.05);
   } catch {
@@ -37,47 +27,48 @@ export function playWheelTick() {
 }
 
 /**
- * Synthesizes offline-safe party soundboard effects using WebAudio API.
+ * Synthesizes offline-safe party soundboard effects using the shared unlocked WebAudio engine.
  */
-export function playPartySfx(kind) {
+export async function playPartySfx(kind) {
   try {
-    const ctx = getSfxCtx();
-    if (!ctx) return;
+    const audio = await ensureAudioReady();
+    if (!audio) return;
+    const { ctx, masterOut } = audio;
     const now = ctx.currentTime;
 
     if (kind === 'applause') {
       const sampleRate = ctx.sampleRate;
-      const len = Math.floor(sampleRate * 1.35);
+      const len = Math.floor(sampleRate * 1.45);
       const buffer = ctx.createBuffer(1, len, sampleRate);
       const data = buffer.getChannelData(0);
       for (let i = 0; i < len; i++) {
         const env = Math.sin((i / len) * Math.PI);
-        const clapBurst = 0.65 + 0.35 * Math.sin(i / 420);
+        const clapBurst = 0.6 + 0.4 * Math.sin(i / 380);
         data[i] = (Math.random() * 2 - 1) * env * clapBurst;
       }
       const src = ctx.createBufferSource();
       src.buffer = buffer;
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.value = 1350;
-      filter.Q.value = 0.7;
+      filter.frequency.value = 1400;
+      filter.Q.value = 0.6;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.26, now + 0.12);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.32);
+      gain.gain.exponentialRampToValueAtTime(0.65, now + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.42);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(masterOut);
       src.start(now);
-      src.stop(now + 1.35);
+      src.stop(now + 1.45);
       return;
     }
 
     if (kind === 'airhorn') {
       const pulses = [
-        [0, 0.11],
-        [0.14, 0.11],
-        [0.28, 0.42],
+        [0, 0.12],
+        [0.15, 0.12],
+        [0.3, 0.45],
       ];
       for (const [offset, dur] of pulses) {
         for (const freq of [349.23, 440, 523.25]) {
@@ -86,10 +77,10 @@ export function playPartySfx(kind) {
           osc.type = 'sawtooth';
           osc.frequency.value = freq;
           gain.gain.setValueAtTime(0.001, now + offset);
-          gain.gain.exponentialRampToValueAtTime(0.085, now + offset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.34, now + offset + 0.02);
           gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
           osc.connect(gain);
-          gain.connect(ctx.destination);
+          gain.connect(masterOut);
           osc.start(now + offset);
           osc.stop(now + offset + dur + 0.02);
         }
@@ -104,15 +95,14 @@ export function playPartySfx(kind) {
       osc.frequency.setValueAtTime(320, now);
       osc.frequency.exponentialRampToValueAtTime(1400, now + 0.28);
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.14, now + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.36, now + 0.05);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(masterOut);
       osc.start(now);
       osc.stop(now + 0.32);
 
-      // Pop + sparkle
-      const popBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.6), ctx.sampleRate);
+      const popBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.62), ctx.sampleRate);
       const popData = popBuf.getChannelData(0);
       for (let i = 0; i < popData.length; i++) {
         popData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.14));
@@ -120,10 +110,10 @@ export function playPartySfx(kind) {
       const src = ctx.createBufferSource();
       src.buffer = popBuf;
       const pGain = ctx.createGain();
-      pGain.gain.setValueAtTime(0.28, now + 0.28);
-      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
+      pGain.gain.setValueAtTime(0.68, now + 0.28);
+      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
       src.connect(pGain);
-      pGain.connect(ctx.destination);
+      pGain.connect(masterOut);
       src.start(now + 0.28);
       return;
     }
@@ -137,12 +127,12 @@ export function playPartySfx(kind) {
       osc.frequency.value = freq;
       const t0 = now + idx * 0.075;
       gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.exponentialRampToValueAtTime(0.15, t0 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.38);
+      gain.gain.exponentialRampToValueAtTime(0.46, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.42);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(masterOut);
       osc.start(t0);
-      osc.stop(t0 + 0.4);
+      osc.stop(t0 + 0.44);
     });
   } catch {
     // ignore WebAudio restrictions
