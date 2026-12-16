@@ -1,0 +1,47 @@
+# Party Karaoke — Windows 11 Controller App (`windows/`)
+
+แอป Windows แบบ Native WPF (.NET 8 Self-Contained) ที่ทำหน้าที่เป็น **ตัวควบคุม (Controller + System Tray)** และพก Node.js runtime (`win-x64`) + Engine ของ `yt-party-stage` มาครบจบในโฟลเดอร์เดียว (เครื่องปลายทางไม่ต้องลง Node.js หรือ .NET เพิ่ม)
+
+---
+
+## 1. ขอบเขตโค้ด & สถาปัตยกรรม
+
+- โค้ด Windows ทั้งหมดอยู่ใน `windows/` เพื่อไม่กระทบ Core Engine (`server/`, `client/`, `tests/`) และฝั่ง `macos/`
+- **ตำแหน่งข้อมูลผู้ใช้ (Persistence):** เก็บไว้ที่ `%LOCALAPPDATA%\Party Karaoke\` (`data\state.json`, `data\uploads\`, และ `controller-config.json`) จึงสามารถอัปเดตเวอร์ชันใหม่ทับโฟลเดอร์เดิมได้โดยข้อมูลคิวและตารางกิจกรรมไม่หาย
+- **สัญญาเชื่อมต่อ (Contract):** คุยกับ Engine ผ่าน `GET /api/controller/status` (`schemaVersion: 1`) พร้อม fallback ไป `/api/state` และอ่านข้อมูลพื้นฐานจาก `engine.json`
+- **ความปลอดภัยของโปรเซส:** ใช้ Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) ผูกกับ `node.exe` เพื่อกันโปรเซสค้างถือพอร์ตเมื่อปิดแอป
+
+---
+
+## 2. คำสั่ง Build & Test
+
+```powershell
+# รัน Unit Tests ฝั่ง C# (.NET 8)
+dotnet test windows\PartyKaraokeController.sln -c Release
+
+# สร้างครบชุด: client/dist + Self-Contained Party Karaoke.exe + node.exe + .zip + SHA256SUMS-windows.txt
+npm run build:win
+
+# สร้างเฉพาะโฟลเดอร์แอป (ข้ามการบีบอัด .zip เพื่อเทสไว)
+npm run build:win:app
+
+# อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอปเดิม (แก้เว็บ/Server แล้วเทสในไม่กี่วินาที)
+npm run build:win:engine
+```
+
+ผลลัพธ์จะถูกสร้างไว้ใน `dist-windows/` (ถูก ignore ใน `.gitignore` แล้ว) หากต้องการสร้างตัวติดตั้ง `.exe` ด้วย Inno Setup 6 สามารถรัน `powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -BuildInstaller`
+
+---
+
+## 3. เทสโค้ดระหว่างพัฒนา (Dev Loop)
+
+นอกจาก `npm run build:win:engine` แล้ว สามารถเปิดแอป `Party Karaoke.exe` → แท็บ **ตั้งค่า & ข้อมูล** → แท็บย่อย **ขั้นสูง** → เปลี่ยน **แหล่ง Engine** เป็น **"โฟลเดอร์ภายนอก (Custom)"** แล้วชี้มาที่โฟลเดอร์ repo นี้ได้โดยตรง (อย่าลืม `npm run build` เมื่อแก้ฝั่ง `client/`)
+
+---
+
+## 4. จอทีวี HDMI, Windows Firewall & SmartScreen
+
+- **เลือกจอทีวี (HDMI Multi-Monitor Kiosk):** ในแท็บ **ตั้งค่า & ข้อมูล → ทั่วไป** สามารถเลือกจอเป้าหมายสำหรับปุ่ม **เต็มจอ (Kiosk)** (ค่าเริ่มต้นจะเลือกจอที่ 2 อัตโนมัติเมื่อต่อทีวี/โปรเจกเตอร์) โดยกด **`F11`** เพื่อเข้า/ออกจากโหมดเต็มจอ และกด **`Esc`** เพื่อปิดแผงควบคุมบนหน้า `/tv`
+- **Windows Firewall (Wi-Fi LAN):** ในแท็บ **ตั้งค่า & ข้อมูล → ทั่วไป** มีตัวตรวจสถานะและปุ่ม **อนุญาตพอร์ตผ่าน Firewall** (ขอสิทธิ์ UAC เฉพาะตอนกด, ลบกฎซ้ำให้อัตโนมัติ) เพื่อเปิด Inbound TCP บนโปรไฟล์ Private ให้มือถือเพื่อนใน Wi-Fi สแกนเข้าได้
+- **ตรวจสอบอัปเดต:** ในแท็บ **ตั้งค่า & ข้อมูล → ขั้นสูง** มีปุ่ม **ตรวจสอบเวอร์ชันใหม่** เพื่อเช็ก Release ล่าสุดจาก GitHub
+- **Windows SmartScreen:** หากดาวน์โหลดไฟล์ `.zip` จาก GitHub Releases ไปเปิดครั้งแรกแล้ว Windows SmartScreen แจ้งเตือน ให้กด **More info → Run anyway** เพียงครั้งเดียว

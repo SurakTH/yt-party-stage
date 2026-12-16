@@ -6,3 +6,9 @@ data/
 *.log
 dist-macos/
 macos/build/
+dist-windows/
+windows/build/
+windows/src/*/bin/
+windows/src/*/obj/
+windows/tests/*/bin/
+windows/tests/*/obj/

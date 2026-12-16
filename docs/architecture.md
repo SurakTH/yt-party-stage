@@ -73,6 +73,10 @@ karaoke/
 │   ├── Sources/                 # ContentView, SettingsView, ServerManager, Models, AppDelegate
 │   ├── Resources/Info.plist
 │   └── scripts/                 # build-macos.sh + generate-icon.swift
+├── windows/                     # Native WPF (.NET 8) Windows 11 Controller App (ไม่ปนกับ Core)
+│   ├── src/PartyKaraokeController/
+│   ├── tests/PartyKaraokeController.Tests/
+│   └── scripts/                 # build-windows.ps1, generate-icon.ps1, installer.iss
 └── docs/
     ├── screenshots/             # 7 sanitized real PNG screenshots
     ├── user-guide.md
