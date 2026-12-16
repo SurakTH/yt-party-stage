@@ -1,6 +1,6 @@
 {
   "name": "party-karaoke",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Local-first Party Karaoke, MV Queue & Auto-Schedule TV Display Web App (Tailscale ready)",
   "type": "module",
   "scripts": {
@@ -14,7 +14,10 @@
     "release:check": "node scripts/release-check.mjs",
     "build:mac": "bash macos/scripts/build-macos.sh",
     "build:mac:app": "SKIP_DMG=1 bash macos/scripts/build-macos.sh",
-    "build:mac:engine": "ENGINE_ONLY=1 bash macos/scripts/build-macos.sh"
+    "build:mac:engine": "ENGINE_ONLY=1 bash macos/scripts/build-macos.sh",
+    "build:win": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1",
+    "build:win:app": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -SkipZip",
+    "build:win:engine": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -EngineOnly"
   },
   "dependencies": {
     "express": "^5.1.0",
