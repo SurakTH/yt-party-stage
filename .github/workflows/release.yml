@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build (e.g. v2.1.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-core:
+    name: Verify & Create Core Release
+    runs-on: ubuntu-latest
+    outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+
+      - name: Resolve tag & version
+        id: meta
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
+            TAG_NAME="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+          else
+            TAG_NAME="v${VERSION}"
+          fi
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run release checks & tests
+        run: node scripts/release-check.mjs --tag "${{ steps.meta.outputs.tag_name }}"
+
+      - name: Build production web client
+        run: npm run build
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.VERSION;
+            const md = fs.readFileSync("CHANGELOG.md", "utf8");
+            const escaped = ver.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const re = new RegExp(`^## \\[${escaped}\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|\\Z)`, "m");
+            const m = md.match(re);
+            const body = (m && m[1].trim()) ? m[1].trim() : `Release v${ver}`;
+            const macNote = [
+              "",
+              "---",
+              "### macOS Controller App (`Party Karaoke.app`)",
+              "- สำหรับ Apple Silicon (M1–M4): ดาวน์โหลด `Party-Karaoke-" + ver + "-arm64.dmg` แล้วลาก `Party Karaoke.app` ลงใน `Applications`",
+              "- หากเปิดครั้งแรกแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด **System Settings → Privacy & Security → Open Anyway** เพียงครั้งเดียว",
+            ].join("\n");
+            fs.writeFileSync("/tmp/release-notes.md", body + "\n" + macNote + "\n");
+          '
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" --title "Party Karaoke ${TAG_NAME}" --notes-file /tmp/release-notes.md
+          else
+            gh release create "$TAG_NAME" --title "Party Karaoke ${TAG_NAME}" --notes-file /tmp/release-notes.md
+          fi
+
+  attach-macos-dmg:
+    name: Build & Attach macOS DMG (Optional Add-on)
+    needs: release-core
+    runs-on: macos-15
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 (arm64)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          architecture: 'arm64'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+
+      - name: Build macOS App & DMG
+        env:
+          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY || '-' }}
+          APPLE_NOTARY_PROFILE: ${{ secrets.APPLE_NOTARY_PROFILE || '' }}
+        run: npm run build:mac
+
+      - name: Verify code signature
+        run: codesign --verify --deep --strict "dist-macos/Party Karaoke.app"
+
+      - name: Upload DMG & checksums to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.release-core.outputs.tag_name }}
+        run: |
+          gh release upload "$TAG_NAME" \
+            dist-macos/Party-Karaoke-*.dmg \
+            dist-macos/SHA256SUMS.txt \
+            --clobber
