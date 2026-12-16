@@ -192,7 +192,8 @@ export function createKaraokeServer(options = {}) {
   }
 
   function getActiveQueueKey(evalState = lastScheduleEval) {
-    return evalState?.enabled && evalState?.activeSlot?.mode === 'karaoke'
+    return (evalState?.enabled || evalState?.isOverridden) &&
+      evalState?.activeSlot?.mode === 'karaoke'
       ? evalState.activeSlot.id
       : 'freeplay';
   }
@@ -321,6 +322,32 @@ export function createKaraokeServer(options = {}) {
     };
   }
 
+  function resetCaptionTracksForVideo(vid = '') {
+    if (lastCaptionTracks.videoId !== vid) {
+      lastCaptionTracks = { videoId: vid, tracks: [] };
+      io.emit('player:caption-tracks', lastCaptionTracks);
+    }
+  }
+
+  function completeWaitingTransition() {
+    const prevEval = lastScheduleEval;
+    store.state.scheduleRuntime.waitingForSongEnd = false;
+    store.state.scheduleRuntime.pendingSlotId = null;
+    store.state.scheduleRuntime.waitingFromSlotId = null;
+    lastScheduleEval = computeScheduleState(
+      new Date(),
+      store.state.schedule,
+      store.state.scheduleRuntime
+    );
+    applyActivityQueueTransition(prevEval, lastScheduleEval);
+    store.save();
+    io.emit('schedule:transition', {
+      mode: lastScheduleEval.effectiveMode,
+      slot: lastScheduleEval.activeSlot,
+    });
+    broadcastState();
+  }
+
   function promoteNextSong(autoPlay = true, queueKey = getActiveQueueKey()) {
     const prevVid = store.state.nowPlaying?.videoId || '';
     const list = getQueueList(queueKey);
@@ -347,10 +374,7 @@ export function createKaraokeServer(options = {}) {
       isLiveStream: false,
     };
     io.emit('player:progress', lastPlayerProgress);
-    if (lastCaptionTracks.videoId !== (next?.videoId || '')) {
-      lastCaptionTracks = { videoId: next?.videoId || '', tracks: [] };
-      io.emit('player:caption-tracks', lastCaptionTracks);
-    }
+    resetCaptionTracksForVideo(next?.videoId || '');
     store.save();
   }
 
@@ -370,10 +394,7 @@ export function createKaraokeServer(options = {}) {
         isLiveStream: false,
       };
       io.emit('player:progress', lastPlayerProgress);
-      if (lastCaptionTracks.videoId !== liveVid) {
-        lastCaptionTracks = { videoId: liveVid, tracks: [] };
-        io.emit('player:caption-tracks', lastCaptionTracks);
-      }
+      resetCaptionTracksForVideo(liveVid);
       return;
     }
 
@@ -729,6 +750,9 @@ export function createKaraokeServer(options = {}) {
 
     socket.on('tv:song-ended', (payload = {}) => {
       if (!tvSocketIds.has(socket.id)) return;
+      if (!store.state.nowPlaying && !store.state.scheduleRuntime.waitingForSongEnd) {
+        return;
+      }
       if (
         payload?.songId &&
         store.state.nowPlaying?.id &&
@@ -744,22 +768,7 @@ export function createKaraokeServer(options = {}) {
         return;
       }
       if (store.state.scheduleRuntime.waitingForSongEnd) {
-        const prevEval = lastScheduleEval;
-        store.state.scheduleRuntime.waitingForSongEnd = false;
-        store.state.scheduleRuntime.pendingSlotId = null;
-        store.state.scheduleRuntime.waitingFromSlotId = null;
-        lastScheduleEval = computeScheduleState(
-          new Date(),
-          store.state.schedule,
-          store.state.scheduleRuntime
-        );
-        applyActivityQueueTransition(prevEval, lastScheduleEval);
-        store.save();
-        io.emit('schedule:transition', {
-          mode: lastScheduleEval.effectiveMode,
-          slot: lastScheduleEval.activeSlot,
-        });
-        broadcastState();
+        completeWaitingTransition();
         return;
       }
 
@@ -955,12 +964,19 @@ export function createKaraokeServer(options = {}) {
 
     socket.on('tv:song-error', (payload = {}) => {
       if (!tvSocketIds.has(socket.id)) return;
-      const failed = store.state.nowPlaying;
-      const failedVideoId = sanitizeText(payload.videoId, 20) || failed?.videoId || '';
+      const isLiveMode = lastScheduleEval.effectiveMode === 'youtube_live';
+      const failed = isLiveMode ? null : store.state.nowPlaying;
+      const failedVideoId =
+        sanitizeText(payload.videoId, 20) ||
+        (isLiveMode ? lastScheduleEval.activeSlot?.youtubeVideoId : failed?.videoId) ||
+        '';
+      const failedTitle = isLiveMode
+        ? lastScheduleEval.activeSlot?.title || 'ไลฟ์สด / คลิปพิเศษ'
+        : failed?.title || 'วิดีโอ YouTube';
       const errorCode = Number(payload.code) || 150;
       store.state.playerState.lastError = {
         videoId: failedVideoId,
-        title: failed?.title || 'วิดีโอ YouTube',
+        title: failedTitle,
         code: errorCode,
         message: 'คลิปนี้เจ้าของห้ามเล่นนอก YouTube',
         url: failedVideoId ? `https://www.youtube.com/watch?v=${failedVideoId}` : '',
@@ -1020,6 +1036,7 @@ export function createKaraokeServer(options = {}) {
           isLiveStream: false,
         };
         io.emit('player:progress', lastPlayerProgress);
+        resetCaptionTracksForVideo(song.videoId);
       } else {
         getQueueList(targetKey).push(song);
       }
@@ -1108,6 +1125,7 @@ export function createKaraokeServer(options = {}) {
           isLiveStream: false,
         };
         io.emit('player:progress', lastPlayerProgress);
+        resetCaptionTracksForVideo(first.videoId);
         if (rest.length > 0) targetList.push(...rest);
       } else {
         targetList.push(...validSongs);
@@ -1240,7 +1258,9 @@ export function createKaraokeServer(options = {}) {
 
       switch (payload.command) {
         case 'play':
-          if (lastScheduleEval.effectiveMode === 'youtube_live') {
+          if (lastScheduleEval.effectiveMode === 'custom_screen') {
+            return ack?.({ ok: false, error: 'ขณะนี้อยู่ในโหมดหน้าจอข้อความ / นับถอยหลัง' });
+          } else if (lastScheduleEval.effectiveMode === 'youtube_live') {
             store.state.playerState.isPlaying = true;
           } else if (
             !store.state.nowPlaying &&
@@ -1257,6 +1277,13 @@ export function createKaraokeServer(options = {}) {
           store.state.playerState.isPlaying = false;
           break;
         case 'skip':
+          if (store.state.scheduleRuntime.waitingForSongEnd) {
+            completeWaitingTransition();
+            return ack?.({ ok: true });
+          }
+          if (lastScheduleEval.effectiveMode === 'custom_screen') {
+            return ack?.({ ok: false, error: 'ขณะนี้อยู่ในโหมดหน้าจอข้อความ / นับถอยหลัง' });
+          }
           promoteNextSong(true, getActiveQueueKey());
           break;
         case 'replay': {
@@ -1395,9 +1422,42 @@ export function createKaraokeServer(options = {}) {
         prevEval.effectiveMode === 'youtube_live'
           ? prevEval.activeSlot?.youtubeVideoId || ''
           : '';
+      const prevExtendedId = store.state.scheduleRuntime.extendedSlotId;
+      const prevExtendedSlot = prevExtendedId
+        ? store.state.schedule.find((s) => s.id === prevExtendedId)
+        : null;
+
       store.state.schedule = sanitizeScheduleSlots(payload.slots);
-      store.state.scheduleRuntime.extendedSlotId = null;
-      store.state.scheduleRuntime.extendMinutes = 0;
+
+      // Preserve active +N min extension ONLY if the extended slot still exists, is enabled, and kept its times
+      const nextExtendedSlot = prevExtendedId
+        ? store.state.schedule.find((s) => s.id === prevExtendedId && s.enabled !== false)
+        : null;
+      const keepExtension =
+        Boolean(prevExtendedSlot && nextExtendedSlot) &&
+        prevExtendedSlot.startTime === nextExtendedSlot.startTime &&
+        prevExtendedSlot.endTime === nextExtendedSlot.endTime;
+      if (!keepExtension) {
+        store.state.scheduleRuntime.extendedSlotId = null;
+        store.state.scheduleRuntime.extendMinutes = 0;
+      }
+
+      // Clean up dangling override if its target slot was removed
+      if (
+        store.state.scheduleRuntime.overrideMode === 'manual_slot' &&
+        !store.state.schedule.some((s) => s.id === store.state.scheduleRuntime.manualSlotId)
+      ) {
+        store.state.scheduleRuntime.overrideMode = null;
+        store.state.scheduleRuntime.manualSlotId = null;
+      } else if (
+        store.state.scheduleRuntime.overrideMode === 'hold' &&
+        store.state.scheduleRuntime.holdSlotId &&
+        !store.state.schedule.some((s) => s.id === store.state.scheduleRuntime.holdSlotId)
+      ) {
+        store.state.scheduleRuntime.overrideMode = null;
+        store.state.scheduleRuntime.holdSlotId = null;
+      }
+
       store.state.scheduleRuntime.waitingForSongEnd = false;
       store.state.scheduleRuntime.pendingSlotId = null;
       store.state.scheduleRuntime.waitingFromSlotId = null;
@@ -1434,15 +1494,23 @@ export function createKaraokeServer(options = {}) {
       const auth = isHostAuthorized(payload.pin, ip);
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
+      const prevEnabled = Boolean(store.state.scheduleRuntime.enabled);
       store.state.scheduleRuntime.enabled =
         typeof payload.enabled === 'boolean'
           ? payload.enabled
           : !store.state.scheduleRuntime.enabled;
       if (!store.state.scheduleRuntime.enabled) {
         store.state.scheduleRuntime.overrideMode = null;
+        store.state.scheduleRuntime.manualSlotId = null;
+        store.state.scheduleRuntime.holdSlotId = null;
+        store.state.scheduleRuntime.extendedSlotId = null;
+        store.state.scheduleRuntime.extendMinutes = 0;
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
         store.state.scheduleRuntime.waitingFromSlotId = null;
+      } else if (!prevEnabled && store.state.scheduleRuntime.overrideMode === 'manual_slot') {
+        store.state.scheduleRuntime.overrideMode = null;
+        store.state.scheduleRuntime.manualSlotId = null;
       }
       const prevEval = lastScheduleEval;
       lastScheduleEval = computeScheduleState(
@@ -1472,27 +1540,55 @@ export function createKaraokeServer(options = {}) {
       if (store.state.scheduleRuntime.overrideMode) {
         return ack?.({ ok: false, error: 'กรุณากด "กลับสู่เวลาปกติ" ก่อนต่อเวลา' });
       }
+      const prevEval = lastScheduleEval;
       const addMin = Math.min(120, Math.max(1, Number(payload.minutes) || 5));
-      const targetSlotId = lastScheduleEval.activeSlot?.id;
+      const targetSlot = lastScheduleEval.activeSlot;
+      const targetSlotId = targetSlot?.id;
       if (!targetSlotId) {
         return ack?.({ ok: false, error: 'ไม่มีช่วงเวลาที่กำลังทำงานอยู่' });
       }
 
-      if (store.state.scheduleRuntime.extendedSlotId === targetSlotId) {
-        store.state.scheduleRuntime.extendMinutes += addMin;
-      } else {
-        store.state.scheduleRuntime.extendedSlotId = targetSlotId;
-        store.state.scheduleRuntime.extendMinutes = addMin;
+      const now = new Date();
+      const nowSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+      const startSec = parseTimeToSeconds(targetSlot.startTime);
+      const endSec = parseTimeToSeconds(targetSlot.endTime);
+      let baseExtend =
+        store.state.scheduleRuntime.extendedSlotId === targetSlotId
+          ? Number(store.state.scheduleRuntime.extendMinutes) || 0
+          : 0;
+
+      if (
+        store.state.scheduleRuntime.waitingForSongEnd &&
+        startSec !== null &&
+        endSec !== null
+      ) {
+        const baseDur = startSec < endSec ? endSec - startSec : 86400 - startSec + endSec;
+        const elapsed = nowSec >= startSec ? nowSec - startSec : 86400 - startSec + nowSec;
+        const overshootMin = Math.max(0, Math.ceil((elapsed - baseDur) / 60));
+        baseExtend = Math.max(baseExtend, overshootMin);
       }
+
+      store.state.scheduleRuntime.extendedSlotId = targetSlotId;
+      store.state.scheduleRuntime.extendMinutes = Math.min(240, baseExtend + addMin);
       store.state.scheduleRuntime.waitingForSongEnd = false;
       store.state.scheduleRuntime.pendingSlotId = null;
       store.state.scheduleRuntime.waitingFromSlotId = null;
 
       lastScheduleEval = computeScheduleState(
-        new Date(),
+        now,
         store.state.schedule,
         store.state.scheduleRuntime
       );
+      if (
+        prevEval.activeSlot?.id !== lastScheduleEval.activeSlot?.id ||
+        prevEval.effectiveMode !== lastScheduleEval.effectiveMode
+      ) {
+        applyActivityQueueTransition(prevEval, lastScheduleEval);
+        io.emit('schedule:transition', {
+          mode: lastScheduleEval.effectiveMode,
+          slot: lastScheduleEval.activeSlot,
+        });
+      }
       store.save();
       broadcastState();
       ack?.({ ok: true, extendedMinutes: store.state.scheduleRuntime.extendMinutes });
@@ -1503,12 +1599,19 @@ export function createKaraokeServer(options = {}) {
       if (!auth.ok) return ack?.({ ok: false, error: auth.error });
 
       if (payload.mode === 'manual_slot' && payload.slotId) {
+        const cleanSlotId = sanitizeText(payload.slotId, 40);
+        if (!store.state.schedule.some((s) => s.id === cleanSlotId)) {
+          return ack?.({ ok: false, error: 'ไม่พบช่วงกิจกรรมที่เลือก' });
+        }
         store.state.scheduleRuntime.overrideMode = 'manual_slot';
-        store.state.scheduleRuntime.manualSlotId = sanitizeText(payload.slotId, 40);
+        store.state.scheduleRuntime.manualSlotId = cleanSlotId;
         store.state.scheduleRuntime.waitingForSongEnd = false;
         store.state.scheduleRuntime.pendingSlotId = null;
         store.state.scheduleRuntime.waitingFromSlotId = null;
       } else if (payload.mode === 'hold') {
+        if (!store.state.scheduleRuntime.enabled) {
+          return ack?.({ ok: false, error: 'กรุณาเปิดใช้ตารางกิจกรรมก่อนพักตาราง' });
+        }
         store.state.scheduleRuntime.overrideMode = 'hold';
         store.state.scheduleRuntime.holdSlotId = lastScheduleEval.activeSlot?.id || null;
         store.state.scheduleRuntime.waitingForSongEnd = false;
@@ -1534,10 +1637,15 @@ export function createKaraokeServer(options = {}) {
       );
       applyActivityQueueTransition(prevOverrideEval, lastScheduleEval);
       store.save();
-      io.emit('schedule:transition', {
-        mode: lastScheduleEval.effectiveMode,
-        slot: lastScheduleEval.activeSlot,
-      });
+      if (
+        prevOverrideEval.activeSlot?.id !== lastScheduleEval.activeSlot?.id ||
+        prevOverrideEval.effectiveMode !== lastScheduleEval.effectiveMode
+      ) {
+        io.emit('schedule:transition', {
+          mode: lastScheduleEval.effectiveMode,
+          slot: lastScheduleEval.activeSlot,
+        });
+      }
       broadcastState();
       ack?.({ ok: true });
     });
@@ -1560,6 +1668,15 @@ export function createKaraokeServer(options = {}) {
       );
       applyActivityQueueTransition(prevClearEval, lastScheduleEval);
       store.save();
+      if (
+        prevClearEval.activeSlot?.id !== lastScheduleEval.activeSlot?.id ||
+        prevClearEval.effectiveMode !== lastScheduleEval.effectiveMode
+      ) {
+        io.emit('schedule:transition', {
+          mode: lastScheduleEval.effectiveMode,
+          slot: lastScheduleEval.activeSlot,
+        });
+      }
       broadcastState();
       ack?.({ ok: true });
     });
@@ -1572,6 +1689,8 @@ export function createKaraokeServer(options = {}) {
         payload.preset === 'casual' ? getCasualPartyPreset() : getNewYearPreset();
       store.state.scheduleRuntime.enabled = true;
       store.state.scheduleRuntime.overrideMode = null;
+      store.state.scheduleRuntime.manualSlotId = null;
+      store.state.scheduleRuntime.holdSlotId = null;
       store.state.scheduleRuntime.extendedSlotId = null;
       store.state.scheduleRuntime.extendMinutes = 0;
       store.state.scheduleRuntime.waitingForSongEnd = false;
@@ -1585,6 +1704,15 @@ export function createKaraokeServer(options = {}) {
       );
       applyActivityQueueTransition(prevPresetEval, lastScheduleEval);
       store.save();
+      if (
+        prevPresetEval.activeSlot?.id !== lastScheduleEval.activeSlot?.id ||
+        prevPresetEval.effectiveMode !== lastScheduleEval.effectiveMode
+      ) {
+        io.emit('schedule:transition', {
+          mode: lastScheduleEval.effectiveMode,
+          slot: lastScheduleEval.activeSlot,
+        });
+      }
       broadcastState();
       ack?.({ ok: true });
     });
@@ -1740,6 +1868,9 @@ export function createKaraokeServer(options = {}) {
           activeSlot: finishingSlot,
           nextSlot: realEval.activeSlot || null,
           nextTransitionTitle: realEval.activeSlot?.title || 'โหมดเล่นเพลงอิสระ',
+          remainingSeconds: 0,
+          secondsUntilNext: 0,
+          warningLevel: null,
           waitingForSongEnd: true,
           pendingSlotId: realEval.activeSlot?.id || null,
         };
@@ -1773,6 +1904,7 @@ export function createKaraokeServer(options = {}) {
         prev.activeSlot?.transitionMode === 'finish_song' &&
         store.state.nowPlaying !== null &&
         !store.state.nowPlaying.isAutoDj &&
+        store.state.playerState.isPlaying === true &&
         store.state.playerState.tvConnected &&
         (next.effectiveMode !== 'karaoke' || nextSlotId !== prevSlotId);
 
@@ -1787,6 +1919,9 @@ export function createKaraokeServer(options = {}) {
           activeSlot: prev.activeSlot,
           nextSlot: next.activeSlot || null,
           nextTransitionTitle: next.activeSlot?.title || 'โหมดเล่นเพลงอิสระ',
+          remainingSeconds: 0,
+          secondsUntilNext: 0,
+          warningLevel: null,
           waitingForSongEnd: true,
           pendingSlotId: nextSlotId,
         };

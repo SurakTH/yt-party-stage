@@ -204,3 +204,111 @@ test('speakCountdownDigit fires onEnd via watchdog if browser drops onend', asyn
     assert.equal(ended, true);
   });
 });
+
+test('speakThai interrupted by speakCountdownDigit triggers onCancel on popup speech while countdown finishes', async () => {
+  await withMockSpeechSynthesis(async ({ synth, spoken }) => {
+    const popupEvents = [];
+    const digitEvents = [];
+
+    speakThai('เพลงต่อไป ทดสอบ ขอโดยคุณ อลิซ', {
+      chime: null,
+      onStart: () => popupEvents.push('start'),
+      onEnd: () => popupEvents.push('end'),
+      onCancel: () => popupEvents.push('cancel'),
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    speakCountdownDigit(10, {
+      chimeEnabled: false,
+      onStart: () => digitEvents.push('start'),
+      onEnd: () => digitEvents.push('end'),
+      onCancel: () => digitEvents.push('cancel'),
+    });
+
+    await new Promise((r) => setTimeout(r, 60));
+    assert.deepEqual(popupEvents, ['start', 'cancel']);
+    assert.equal(spoken.length, 2);
+
+    synth.speaking = false;
+    spoken[1].onend?.();
+    assert.deepEqual(digitEvents, ['start', 'end']);
+  });
+});
+
+test('speakThai chunkWatchdog retries with default voice without aborting via onCancel', async () => {
+  const prevWindow = globalThis.window;
+  const prevUtter = globalThis.SpeechSynthesisUtterance;
+  const spoken = [];
+
+  const synth = {
+    speaking: false,
+    pending: false,
+    paused: false,
+    getVoices: () => [
+      { voiceURI: 'th-kanya', name: 'Kanya', lang: 'th-TH', localService: true },
+    ],
+    speak: (utter) => {
+      spoken.push(utter);
+      synth.speaking = true;
+      // 1st attempt (named voice) silently hangs: never fires onstart!
+      // 2nd attempt (default voice, utter.voice === null) fires onstart + onend.
+      if (spoken.length === 2) {
+        queueMicrotask(() => {
+          utter.onstart?.();
+        });
+      }
+    },
+    cancel: () => {
+      const active = spoken[spoken.length - 1];
+      synth.speaking = false;
+      if (active) {
+        active.onerror?.({ error: 'canceled' });
+      }
+    },
+    resume: () => {},
+  };
+
+  class MockUtterance {
+    constructor(text) {
+      this.text = text;
+      this.lang = '';
+      this.rate = 1;
+      this.pitch = 1;
+      this.volume = 1;
+      this.voice = null;
+      this.onstart = null;
+      this.onend = null;
+      this.onerror = null;
+    }
+  }
+
+  globalThis.window = { speechSynthesis: synth };
+  globalThis.SpeechSynthesisUtterance = MockUtterance;
+
+  try {
+    const events = [];
+    speakThai('ทดสอบระบบเสียงสำรอง', {
+      chime: null,
+      voiceURI: 'th-kanya',
+      onStart: () => events.push('start'),
+      onEnd: () => events.push('end'),
+      onCancel: () => events.push('cancel'),
+    });
+
+    // Wait past 1800ms chunkWatchdog + 120ms retry delay
+    await new Promise((r) => setTimeout(r, 2000));
+    assert.equal(spoken.length, 2);
+    assert.equal(spoken[0].voice?.voiceURI, 'th-kanya');
+    assert.equal(spoken[1].voice, null);
+
+    synth.speaking = false;
+    spoken[1].onend?.();
+    assert.deepEqual(events, ['start', 'end']);
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevUtter === undefined) delete globalThis.SpeechSynthesisUtterance;
+    else globalThis.SpeechSynthesisUtterance = prevUtter;
+  }
+});

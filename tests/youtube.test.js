@@ -140,6 +140,27 @@ test('searchYouTube uses official YOUTUBE_API_KEY when set and caches results (0
     const res2 = await searchYouTube('test song', { limit: 5 });
     assert.equal(res2.length, 1);
     assert.equal(fetchCalls, 1);
+
+    // Out-of-range numeric HTML entity must not throw RangeError
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: { videoId: 'dQw4w9WgXcQ' },
+              snippet: {
+                title: 'Edge &#99999999; &#xFFFFFF; Song',
+                channelTitle: 'Band',
+                liveBroadcastContent: 'none',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const resEdge = await searchYouTube('edge entity test', { limit: 5 });
+    assert.equal(resEdge.length, 1);
+    assert.equal(resEdge[0].title, 'Edge &#99999999; &#xFFFFFF; Song');
   } finally {
     if (prevKey === undefined) delete process.env.YOUTUBE_API_KEY;
     else process.env.YOUTUBE_API_KEY = prevKey;

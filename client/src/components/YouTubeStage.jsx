@@ -341,6 +341,7 @@ export function YouTubeStage({
     ) {
       currentVideoRef.current = videoId;
       currentNonceRef.current = playbackNonce;
+      lastSentTracksKeyRef.current = '';
       if (isPlaying) {
         player.loadVideoById(videoId);
         armAutoplayWatchdog(player);

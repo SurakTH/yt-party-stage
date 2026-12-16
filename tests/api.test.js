@@ -1238,3 +1238,275 @@ test('Siri Voice Studio & Up Next Banner: clamps voice settings, syncs tv:voices
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Schedule bug fixes: waitingForSongEnd ticks/skip/pause, extend preservation, manual_slot while disabled, caption reset & custom_screen guard', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-sched-fixes-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: true,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const tv = createClient(baseUrl, { transports: ['websocket'] });
+  const host = createClient(baseUrl, { transports: ['websocket'] });
+
+  const onceEvent = (socket, event, predicate = () => true, timeoutMs = 2000) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        socket.off(event, handler);
+        reject(new Error(`Timeout waiting for ${event}`));
+      }, timeoutMs);
+      const handler = (data) => {
+        if (predicate(data)) {
+          clearTimeout(timer);
+          socket.off(event, handler);
+          resolve(data);
+        }
+      };
+      socket.on(event, handler);
+    });
+
+  try {
+    await Promise.all([
+      new Promise((r) => tv.on('connect', r)),
+      new Promise((r) => host.on('connect', r)),
+    ]);
+    tv.emit('tv:register');
+    await new Promise((r) => setTimeout(r, 50));
+
+    // 1. manual_slot preview works while scheduleRuntime.enabled === false, and clear-override returns cleanly
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const start1 = new Date(now.getTime() - 10 * 60000);
+    const end1 = new Date(now.getTime() + 10 * 60000);
+    const start2 = new Date(end1.getTime());
+    const end2 = new Date(end1.getTime() + 20 * 60000);
+
+    await emitWithAck(host, 'schedule:save', {
+      slots: [
+        {
+          id: 'slot-k1',
+          title: 'Karaoke 1',
+          startTime: hhmm(start1),
+          endTime: hhmm(end1),
+          mode: 'karaoke',
+          transitionMode: 'finish_song',
+          enabled: true,
+        },
+        {
+          id: 'slot-c2',
+          title: 'Break Screen',
+          startTime: hhmm(start2),
+          endTime: hhmm(end2),
+          mode: 'custom_screen',
+          transitionMode: 'hard_cut',
+          enabled: true,
+        },
+      ],
+    });
+
+    const previewRes = await emitWithAck(host, 'schedule:override', {
+      mode: 'manual_slot',
+      slotId: 'slot-c2',
+    });
+    assert.equal(previewRes.ok, true);
+    assert.equal(srv.store.state.scheduleRuntime.enabled, false);
+    assert.equal(srv.store.state.scheduleRuntime.overrideMode, 'manual_slot');
+
+    // Play/skip during custom_screen must be rejected without consuming queue
+    await emitWithAck(host, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Queued Song',
+      queueKey: 'freeplay',
+    });
+    const skipDuringScreen = await emitWithAck(host, 'player:command', { command: 'skip' });
+    assert.equal(skipDuringScreen.ok, false);
+    assert.equal(srv.store.state.queues.freeplay.length, 1);
+
+    await emitWithAck(host, 'schedule:clear-override', {});
+
+    // 2. Deleting a slot targeted by manual_slot cleans up overrideMode so extend works
+    await emitWithAck(host, 'schedule:toggle-enabled', { enabled: true });
+    await emitWithAck(host, 'schedule:override', {
+      mode: 'manual_slot',
+      slotId: 'slot-c2',
+    });
+    await emitWithAck(host, 'schedule:save', {
+      slots: [
+        {
+          id: 'slot-k1',
+          title: 'Karaoke 1',
+          startTime: hhmm(start1),
+          endTime: hhmm(end1),
+          mode: 'karaoke',
+          transitionMode: 'finish_song',
+          enabled: true,
+        },
+        {
+          id: 'slot-k2',
+          title: 'Karaoke 2',
+          startTime: hhmm(start2),
+          endTime: hhmm(end2),
+          mode: 'karaoke',
+          transitionMode: 'hard_cut',
+          enabled: true,
+        },
+      ],
+    });
+    assert.equal(srv.store.state.scheduleRuntime.overrideMode, null);
+
+    // 3. Editing a DIFFERENT slot preserves active +5 min extension
+    const extRes = await emitWithAck(host, 'schedule:extend', { minutes: 5 });
+    assert.equal(extRes.ok, true);
+    assert.equal(srv.store.state.scheduleRuntime.extendMinutes, 5);
+    await emitWithAck(host, 'schedule:save', {
+      slots: [
+        {
+          id: 'slot-k1',
+          title: 'Karaoke 1',
+          startTime: hhmm(start1),
+          endTime: hhmm(end1),
+          mode: 'karaoke',
+          transitionMode: 'finish_song',
+          enabled: true,
+        },
+        {
+          id: 'slot-c2',
+          title: 'Break Screen Updated',
+          startTime: hhmm(start2),
+          endTime: hhmm(end2),
+          mode: 'custom_screen',
+          transitionMode: 'hard_cut',
+          enabled: true,
+        },
+      ],
+    });
+    assert.equal(srv.store.state.scheduleRuntime.extendMinutes, 5);
+
+    // Clear extension for waitingForSongEnd tests
+    await emitWithAck(host, 'schedule:toggle-enabled', { enabled: false });
+    await emitWithAck(host, 'schedule:toggle-enabled', { enabled: true });
+
+    // 4. waitingForSongEnd tick zeroes remainingSeconds/warningLevel, and skip completes transition immediately
+    await emitWithAck(host, 'queue:add', {
+      videoId: 'kJQP7kiw5Fk',
+      title: 'Playing In K1',
+      queueKey: 'slot-k1',
+    });
+    tv.emit('tv:caption-tracks', {
+      videoId: 'kJQP7kiw5Fk',
+      tracks: [{ languageCode: 'th', displayName: 'ไทย' }],
+    });
+    await new Promise((r) => setTimeout(r, 40));
+
+    const waitEval = srv.runSchedulerTick(new Date(end1.getTime() + 65000));
+    assert.equal(waitEval.waitingForSongEnd, true);
+    assert.equal(waitEval.remainingSeconds, 0);
+    assert.equal(waitEval.secondsUntilNext, 0);
+    assert.equal(waitEval.warningLevel, null);
+
+    // Align schedule times so wall-clock new Date() inside completeWaitingTransition() is in slot-c2
+    const past1 = new Date(Date.now() - 15 * 60000);
+    const past2 = new Date(Date.now() - 2 * 60000);
+    const future2 = new Date(Date.now() + 15 * 60000);
+    srv.store.state.schedule[0].startTime = hhmm(past1);
+    srv.store.state.schedule[0].endTime = hhmm(past2);
+    srv.store.state.schedule[1].startTime = hhmm(past2);
+    srv.store.state.schedule[1].endTime = hhmm(future2);
+
+    const transPromise = onceEvent(tv, 'schedule:transition', (ev) => ev?.mode === 'custom_screen');
+    const skipRes = await emitWithAck(host, 'player:command', { command: 'skip' });
+    assert.equal(skipRes.ok, true);
+    const transEv = await transPromise;
+    assert.equal(transEv.slot.id, 'slot-c2');
+    assert.equal(srv.store.state.scheduleRuntime.waitingForSongEnd, false);
+
+    // 5. Paused song does NOT block finish_song transition
+    await emitWithAck(host, 'schedule:clear-override', {});
+    await emitWithAck(host, 'schedule:save', {
+      slots: [
+        {
+          id: 'slot-k1',
+          title: 'Karaoke 1',
+          startTime: hhmm(start1),
+          endTime: hhmm(end1),
+          mode: 'karaoke',
+          transitionMode: 'finish_song',
+          enabled: true,
+        },
+        {
+          id: 'slot-c2',
+          title: 'Break Screen',
+          startTime: hhmm(start2),
+          endTime: hhmm(end2),
+          mode: 'custom_screen',
+          transitionMode: 'hard_cut',
+          enabled: true,
+        },
+      ],
+    });
+    await emitWithAck(host, 'player:command', { command: 'pause' });
+    const pausedEval = srv.runSchedulerTick(new Date(end1.getTime() + 5000));
+    assert.equal(pausedEval.waitingForSongEnd, false);
+    assert.equal(pausedEval.effectiveMode, 'custom_screen');
+
+    // 6. queue:add onto empty stage resets caption tracks
+    await emitWithAck(host, 'schedule:toggle-enabled', { enabled: false });
+    srv.store.state.nowPlaying = null;
+    const capResetPromise = onceEvent(
+      host,
+      'player:caption-tracks',
+      (d) => d?.videoId === '3JZ_D3ELwOQ' && Array.isArray(d.tracks) && d.tracks.length === 0
+    );
+    await emitWithAck(host, 'queue:add', {
+      videoId: '3JZ_D3ELwOQ',
+      title: 'Fresh Stage Song',
+      queueKey: 'freeplay',
+    });
+    await capResetPromise;
+
+    // 7. Second-pass audit checks:
+    // 7a. hold override is rejected when schedule is disabled
+    const holdDisabledRes = await emitWithAck(host, 'schedule:override', { mode: 'hold' });
+    assert.equal(holdDisabledRes.ok, false);
+
+    // 7b. stale tv:song-ended on empty stage does NOT promote queued songs
+    srv.store.state.nowPlaying = null;
+    srv.store.state.scheduleRuntime.waitingForSongEnd = false;
+    await emitWithAck(host, 'queue:add', {
+      videoId: '9bZkp7q19f0',
+      title: 'Wait In Queue',
+      queueKey: 'slot-k1',
+    });
+    tv.emit('tv:song-ended', { videoId: 'dQw4w9WgXcQ' });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(srv.store.state.nowPlaying, null);
+
+    // 7c. manual_slot previewing a karaoke slot while disabled uses that slot's queueKey and promotes its song
+    const previewK1 = await emitWithAck(host, 'schedule:override', {
+      mode: 'manual_slot',
+      slotId: 'slot-k1',
+    });
+    assert.equal(previewK1.ok, true);
+    const stResp = await fetch(`${baseUrl}/api/state`);
+    const stJson = await stResp.json();
+    assert.equal(stJson.activeQueueKey, 'slot-k1');
+    assert.equal(srv.store.state.nowPlaying?.videoId, '9bZkp7q19f0');
+
+    // 7d. Toggling auto-schedule ON clears any prior manual_slot preview
+    const enableRes = await emitWithAck(host, 'schedule:toggle-enabled', { enabled: true });
+    assert.equal(enableRes.ok, true);
+    assert.equal(srv.store.state.scheduleRuntime.overrideMode, null);
+    assert.equal(srv.store.state.scheduleRuntime.manualSlotId, null);
+  } finally {
+    tv.disconnect();
+    host.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

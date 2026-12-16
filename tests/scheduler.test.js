@@ -7,6 +7,7 @@ import {
   sortSlotsByPartyTime,
 } from '../server/scheduler.js';
 import {
+  findOverlappingSlots,
   getTargetCountdownSeconds,
   isSlotPassedInPartyDay,
 } from '../client/src/utils/partyTime.js';
@@ -225,4 +226,35 @@ test('midnight 23:59 -> 00:00 -> 00:01 transitions, isSlotPassedInPartyDay, and 
   assert.equal(getTargetCountdownSeconds('23:59:59', '00:00', countdownSlot), 1);
   assert.equal(getTargetCountdownSeconds('00:00:00', '00:00', countdownSlot), 0);
   assert.equal(getTargetCountdownSeconds('00:00:01', '00:00', countdownSlot), 0);
+});
+
+test('manual_slot preview works even when schedule is disabled, and findOverlappingSlots detects overlaps accurately', () => {
+  const preview = computeScheduleState(makeTime(15, 0, 0), sampleSlots, {
+    enabled: false,
+    overrideMode: 'manual_slot',
+    manualSlotId: 'live-1',
+  });
+  assert.equal(preview.isOverridden, true);
+  assert.equal(preview.overrideMode, 'manual_slot');
+  assert.equal(preview.enabled, false);
+  assert.equal(preview.effectiveMode, 'youtube_live');
+  assert.equal(preview.activeSlot.id, 'live-1');
+
+  // Adjacent slots (20:00-23:50, 23:50-00:15, 00:15-00:30) do NOT overlap
+  assert.equal(findOverlappingSlots(sampleSlots[0], sampleSlots).length, 0);
+  assert.equal(findOverlappingSlots(sampleSlots[1], sampleSlots).length, 0);
+
+  // Overlapping across midnight (23:30-00:05 overlaps both karaoke-1 and live-1)
+  const candidate = {
+    id: 'overlap-1',
+    title: 'Overlap',
+    startTime: '23:30',
+    endTime: '00:05',
+    enabled: true,
+  };
+  const hits = findOverlappingSlots(candidate, sampleSlots);
+  assert.deepEqual(
+    hits.map((s) => s.id),
+    ['karaoke-1', 'live-1']
+  );
 });

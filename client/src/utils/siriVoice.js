@@ -388,6 +388,7 @@ export function speakThai(
     }
 
     let chunkStarted = false;
+    let utterDetached = false;
     try {
       const utter = new SpeechSynthesisUtterance(chunks[index]);
       utter.lang = 'th-TH';
@@ -404,6 +405,7 @@ export function speakThai(
       activeUtterance = utter;
 
       utter.onstart = () => {
+        if (utterDetached) return;
         chunkStarted = true;
         if (chunkWatchdog) {
           clearTimeout(chunkWatchdog);
@@ -413,6 +415,7 @@ export function speakThai(
       };
 
       utter.onend = () => {
+        if (utterDetached) return;
         if (chunkWatchdog) {
           clearTimeout(chunkWatchdog);
           chunkWatchdog = null;
@@ -423,6 +426,7 @@ export function speakThai(
       };
 
       utter.onerror = (ev) => {
+        if (utterDetached) return;
         if (chunkWatchdog) {
           clearTimeout(chunkWatchdog);
           chunkWatchdog = null;
@@ -442,6 +446,12 @@ export function speakThai(
       chunkWatchdog = setTimeout(() => {
         if (chunkStarted || finished) return;
         if (!retriedDefaultVoice) {
+          // Detach handlers before cancelling so browser 'canceled' error does not abort retry
+          utterDetached = true;
+          utter.onstart = null;
+          utter.onend = null;
+          utter.onerror = null;
+          if (activeUtterance === utter) activeUtterance = null;
           try {
             if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
               window.speechSynthesis.cancel();
@@ -525,8 +535,16 @@ export function speakCountdownDigit(
   const safeVolume = clampNumber(volume, 0.1, 1.0, 1.0, 2);
 
   let finished = false;
+  let notifiedStart = false;
   let delayTimer = null;
   let watchdogTimer = null;
+
+  const notifyStartOnce = () => {
+    if (!notifiedStart && !finished) {
+      notifiedStart = true;
+      onStart?.();
+    }
+  };
 
   const clearTimers = () => {
     if (delayTimer) {
@@ -593,7 +611,7 @@ export function speakCountdownDigit(
         activeUtterance = utter;
         watchdogTimer = setTimeout(finish, 1500);
         utter.onstart = () => {
-          if (!finished) onStart?.();
+          notifyStartOnce();
         };
         utter.onend = () => finish();
         utter.onerror = (ev) => {
@@ -603,7 +621,7 @@ export function speakCountdownDigit(
             finish();
           }
         };
-        onStart?.();
+        notifyStartOnce();
         window.speechSynthesis.resume?.();
         window.speechSynthesis.speak(utter);
       } catch {
