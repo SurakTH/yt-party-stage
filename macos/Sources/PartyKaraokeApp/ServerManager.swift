@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import IOKit.pwr_mgt
+import PartyKaraokeCore
 
 private final class ProcessRunState: @unchecked Sendable {
     private let lock = NSLock()
