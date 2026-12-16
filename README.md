@@ -9,7 +9,7 @@
 ![Express](https://img.shields.io/badge/Express-5-000000?style=for-the-badge&logo=express&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Realtime-010101?style=for-the-badge&logo=socketdotio&logoColor=white)
 ![Local-First](https://img.shields.io/badge/Network-LAN%20%2B%20Tailscale-F6D27E?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Tests-25%20Passed-34D399?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Tests-26%20Passed-34D399?style=for-the-badge)
 
 <br/>
 
@@ -103,6 +103,13 @@
 ## ⚡ วิธีเปิดใช้งาน (Quick Start)
 
 ### สำหรับผู้ใช้งานทั่วไป (ดับเบิลคลิกเปิดได้เลย)
+
+#### 🍎 macOS App (`Party Karaoke.app` — แนะนำ, ไม่ต้องลง Node.js)
+1. ดาวน์โหลดไฟล์ `Party-Karaoke-*-arm64.dmg` จากหน้า **GitHub Releases** (หรือสร้างเองด้วย `npm run build:mac`) แล้วลาก **Party Karaoke.app** ลงใน `Applications`
+2. ดับเบิลคลิกเปิดแอปแล้วกดปุ่ม **เริ่มเซิร์ฟเวอร์** (หากเปิดครั้งแรกบนเครื่องอื่นแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด *System Settings → Privacy & Security → Open Anyway* แค่ครั้งเดียว)
+3. หน้าจอทีวี `/tv` จะเปิดใน Browser หลักให้อัตโนมัติ พร้อมแสดง QR Code, ปุ่มเปิด/ปิดใน Menu Bar, และระบบกัน Mac หลับระหว่างปาร์ตี้ *(ดูรายละเอียดเพิ่มเติมใน [macos/README.md](macos/README.md))*
+
+#### 💻 รันจากสคริปต์ (macOS / Windows / Linux)
 1. ติดตั้ง **Node.js รุ่น LTS (20+)** (ครั้งแรกครั้งเดียว) จาก [nodejs.org](https://nodejs.org)
 2. ดับเบิลคลิกไฟล์ตามระบบปฏิบัติการของคุณ:
    - **macOS:** `Start Karaoke.command` *(ครั้งแรกอาจต้องคลิกขวา → Open)*
@@ -115,10 +122,12 @@
 
 ### สำหรับนักพัฒนา (CLI)
 ```bash
-npm run setup   # ติดตั้ง dependencies ทั้ง server + client และ build หน้าเว็บ
-npm start       # เริ่มเซิร์ฟเวอร์บน http://localhost:3456
-npm test        # รัน Automated Tests ทั้งหมด (25 tests)
-npm run build   # Build หน้าเว็บ Production (client/dist)
+npm run setup          # ติดตั้ง dependencies ทั้ง server + client และ build หน้าเว็บ
+npm start              # เริ่มเซิร์ฟเวอร์บน http://localhost:3456
+npm test               # รัน Automated Tests ทั้งหมด (26 tests)
+npm run build          # Build หน้าเว็บ Production (client/dist)
+npm run build:mac      # สร้าง Party Karaoke.app + DMG (เฉพาะ macOS Apple Silicon)
+npm run build:mac:engine # อัปเดตเฉพาะ Engine ข้างใน .app เดิมอย่างรวดเร็ว
 ```
 
 ---
@@ -150,3 +159,5 @@ npm run build   # Build หน้าเว็บ Production (client/dist)
 | 📖 **[คู่มือการใช้งานฉบับสมบูรณ์](docs/user-guide.md)** | วิธีใช้งานสำหรับ Host & แขก, ปุ่มซับไตเติ้ล `CC`, วงล้อสุ่ม, ตารางเคาน์ดาวน์ 23:50, การกรอคลิป, เสียงสิริ/SFX, และวิธีแก้ปัญหาที่พบบ่อย |
 | 🌐 **[คู่มือเครือข่าย & Tailscale](docs/networking-tailscale.md)** | การต่อผ่าน Wi-Fi ในบ้าน (LAN), Tailscale สำหรับ 4G/5G ส่วนตัว, มาตรการกัน YouTube บล็อก, และระบบความปลอดภัย |
 | 🏗️ **[สถาปัตยกรรมระบบ & นักพัฒนา](docs/architecture.md)** | แผนภาพระบบ, โครงสร้างไฟล์, REST API, Socket.IO Events ทั้งหมด, และกลไกภายใน |
+| 🍎 **[คู่มือ macOS Controller App](macos/README.md)** | โครงสร้าง `Party Karaoke.app`, คำสั่ง `build:mac*`, Dev Loop, และการ Sign |
+| 📋 **[กติกาโปรเจกต์ & Release Checklist](CONTRIBUTING.md)** | ขอบเขตโฟลเดอร์, สัญญา API, การปรับเลขเวอร์ชัน, และขั้นตอนออกเวอร์ชัน |

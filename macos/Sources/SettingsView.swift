@@ -1,0 +1,236 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class SettingsUIState: ObservableObject {
+    @Published var draft: ControllerConfig
+    @Published var portText: String
+    @Published var revealApiKey = false
+    @Published var validationError: String?
+
+    init(config: ControllerConfig) {
+        self.draft = config
+        self.portText = String(config.port)
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var manager: ServerManager
+    let onClose: () -> Void
+    @ObservedObject private var ui: SettingsUIState
+
+    init(manager: ServerManager, onClose: @escaping () -> Void) {
+        self.manager = manager
+        self.onClose = onClose
+        self.ui = SettingsUIState(config: manager.config)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("ตั้งค่า Party Karaoke")
+                    .font(.title3.weight(.bold))
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
+            TabView {
+                generalTab
+                    .tabItem {
+                        Label("ทั่วไป", systemImage: "slider.horizontal.3")
+                    }
+
+                advancedTab
+                    .tabItem {
+                        Label("ขั้นสูง", systemImage: "wrench.and.screwdriver")
+                    }
+            }
+            .padding(.horizontal, 16)
+
+            if let validationError = ui.validationError {
+                Text(validationError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+            }
+
+            Divider()
+                .padding(.top, 10)
+
+            HStack {
+                Spacer()
+                Button("ยกเลิก") {
+                    onClose()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button("บันทึก") {
+                    saveAndClose()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 480, height: 470)
+    }
+
+    private var generalTab: some View {
+        Form {
+            Section("การเชื่อมต่อ & หน้าจอ") {
+                HStack {
+                    Text("พอร์ตเซิร์ฟเวอร์")
+                    Spacer()
+                    TextField("3456", text: $ui.portText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 96)
+                        .multilineTextAlignment(.trailing)
+                }
+
+                Toggle("เปิดหน้าจอทีวี (/tv) อัตโนมัติเมื่อกดเริ่ม", isOn: $ui.draft.autoOpenTv)
+                Toggle("เริ่มเซิร์ฟเวอร์อัตโนมัติเมื่อเปิดแอป", isOn: $ui.draft.autoStartOnLaunch)
+                Toggle("กัน Mac หลับขณะเซิร์ฟเวอร์ทำงาน", isOn: $ui.draft.preventSleep)
+            }
+
+            Section("YouTube Data API v3 (ตัวเลือกเสริม)") {
+                HStack(spacing: 6) {
+                    if ui.revealApiKey {
+                        TextField("YOUTUBE_API_KEY (เว้นว่างได้)", text: $ui.draft.youtubeApiKey)
+                            .textFieldStyle(.roundedBorder)
+                    } else {
+                        SecureField("YOUTUBE_API_KEY (เว้นว่างได้)", text: $ui.draft.youtubeApiKey)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    Button {
+                        ui.revealApiKey.toggle()
+                    } label: {
+                        Image(systemName: ui.revealApiKey ? "eye.slash" : "eye")
+                    }
+                    .buttonStyle(.bordered)
+                    .help(ui.revealApiKey ? "ซ่อนคีย์" : "แสดงคีย์")
+                }
+
+                Text("ช่วยลดโอกาสถูก YouTube จำกัดเวลาเปิดปาร์ตี้ต่อเนื่องหลายชั่วโมง")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("ข้อมูลปาร์ตี้") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("โฟลเดอร์เก็บคิว ตาราง และรูปพื้นหลัง")
+                            .font(.callout)
+                        Text(manager.dataDir.path)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button("เปิดใน Finder") {
+                        manager.openDataFolderInFinder()
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var advancedTab: some View {
+        Form {
+            Section("แหล่งของ Engine (สำหรับนักพัฒนา / ทดสอบ)") {
+                Picker("แหล่ง Engine", selection: $ui.draft.engineSourceMode) {
+                    ForEach(EngineSourceMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+
+                if ui.draft.engineSourceMode == .custom {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(ui.draft.customEnginePath.isEmpty ? "ยังไม่ได้เลือกโฟลเดอร์โปรเจกต์" : ui.draft.customEnginePath)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(ui.draft.customEnginePath.isEmpty ? .secondary : .primary)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+
+                        HStack {
+                            Button("เลือกโฟลเดอร์...") {
+                                pickCustomEngineFolder()
+                            }
+                            Button("กลับไปใช้ในตัวแอป") {
+                                ui.draft.engineSourceMode = .bundled
+                                ui.draft.customEnginePath = ""
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section("Custom Environment Variables (1 บรรทัดต่อ 1 ค่า: KEY=VALUE)") {
+                TextEditor(text: $ui.draft.customEnvVars)
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(height: 82)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.primary.opacity(0.15), lineWidth: 1)
+                    )
+                Text("เช่น # COMMENT หรือ SCRAPE_COOLDOWN_MS=1500")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("ข้อมูลเวอร์ชัน & การดีบัก") {
+                HStack {
+                    Text("Controller App")
+                    Spacer()
+                    Text("v\(manager.bundleAppVersion)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("Engine ที่ใช้งาน")
+                    Spacer()
+                    Text("v\(manager.activeEngineVersion)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                Button("คัดลอก Log เซิร์ฟเวอร์") {
+                    manager.copyLogs()
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func pickCustomEngineFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = "เลือกโฟลเดอร์ yt-party-stage ที่มี server/index.js"
+        if panel.runModal() == .OK, let url = panel.url {
+            ui.draft.customEnginePath = url.path
+        }
+    }
+
+    private func saveAndClose() {
+        guard let port = Int(ui.portText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              (1024...65535).contains(port) else {
+            ui.validationError = "กรุณากรอกพอร์ตระหว่าง 1024–65535"
+            return
+        }
+        if ui.draft.engineSourceMode == .custom &&
+            ui.draft.customEnginePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ui.validationError = "กรุณาเลือกโฟลเดอร์สำหรับโหมด Custom Engine"
+            return
+        }
+
+        ui.validationError = nil
+        ui.draft.port = port
+        manager.updateConfig(ui.draft, restartIfNeeded: true)
+        onClose()
+    }
+}
