@@ -107,6 +107,11 @@
 
 #### 🍎 macOS App (`Party Karaoke.app` — แนะนำ, ไม่ต้องลง Node.js)
 1. ดาวน์โหลดไฟล์ `Party-Karaoke-*-arm64.dmg` จากหน้า **GitHub Releases** (หรือสร้างเองด้วย `npm run build:mac`) แล้วลาก **Party Karaoke.app** ลงใน `Applications`
+   - *หรือติดตั้ง/อัปเกรดผ่าน Homebrew (Apple Silicon):*
+     ```bash
+     brew tap SurakTH/yt-party-stage https://github.com/SurakTH/yt-party-stage
+     brew install --cask party-karaoke
+     ```
 2. ดับเบิลคลิกเปิดแอปแล้วกดปุ่ม **เริ่มเซิร์ฟเวอร์** (หากเปิดครั้งแรกบนเครื่องอื่นแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด *System Settings → Privacy & Security → Open Anyway* แค่ครั้งเดียว)
 3. หน้าจอทีวี `/tv` จะเปิดใน Browser หลักให้อัตโนมัติ พร้อมแสดง QR Code, ปุ่มเปิด/ปิดใน Menu Bar, และระบบกัน Mac หลับระหว่างปาร์ตี้ *(ดูรายละเอียดเพิ่มเติมใน [macos/README.md](macos/README.md))*
 
