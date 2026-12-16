@@ -1,9 +1,24 @@
 import AppKit
 import SwiftUI
 
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case general
+    case advanced
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .general: return "ทั่วไป"
+        case .advanced: return "ขั้นสูง"
+        }
+    }
+}
+
 @MainActor
 final class SettingsUIState: ObservableObject, Identifiable {
     let id = UUID()
+    @Published var selectedTab: SettingsTab = .general
     @Published var draft: ControllerConfig
     @Published var portText: String
     @Published var revealApiKey = false
@@ -31,16 +46,23 @@ struct SettingsView: View {
             .padding(.top, 18)
             .padding(.bottom, 10)
 
-            TabView {
-                generalTab
-                    .tabItem {
-                        Label("ทั่วไป", systemImage: "slider.horizontal.3")
-                    }
+            Picker("", selection: $ui.selectedTab) {
+                ForEach(SettingsTab.allCases) { tab in
+                    Text(tab.label).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 240)
+            .padding(.bottom, 8)
 
-                advancedTab
-                    .tabItem {
-                        Label("ขั้นสูง", systemImage: "wrench.and.screwdriver")
-                    }
+            Group {
+                switch ui.selectedTab {
+                case .general:
+                    generalTab
+                case .advanced:
+                    advancedTab
+                }
             }
             .padding(.horizontal, 16)
 
@@ -70,7 +92,7 @@ struct SettingsView: View {
             }
             .padding(16)
         }
-        .frame(width: 480, height: 470)
+        .frame(width: 500, height: 530)
     }
 
     private var generalTab: some View {
@@ -79,7 +101,8 @@ struct SettingsView: View {
                 HStack {
                     Text("พอร์ตเซิร์ฟเวอร์")
                     Spacer()
-                    TextField("3456", text: $ui.portText)
+                    TextField("", text: $ui.portText, prompt: Text("3456"))
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 96)
                         .multilineTextAlignment(.trailing)
@@ -93,10 +116,12 @@ struct SettingsView: View {
             Section("YouTube Data API v3 (ตัวเลือกเสริม)") {
                 HStack(spacing: 6) {
                     if ui.revealApiKey {
-                        TextField("YOUTUBE_API_KEY (เว้นว่างได้)", text: $ui.draft.youtubeApiKey)
+                        TextField("", text: $ui.draft.youtubeApiKey, prompt: Text("ใส่ YOUTUBE_API_KEY (เว้นว่างได้)"))
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
                     } else {
-                        SecureField("YOUTUBE_API_KEY (เว้นว่างได้)", text: $ui.draft.youtubeApiKey)
+                        SecureField("", text: $ui.draft.youtubeApiKey, prompt: Text("ใส่ YOUTUBE_API_KEY (เว้นว่างได้)"))
+                            .labelsHidden()
                             .textFieldStyle(.roundedBorder)
                     }
                     Button {
