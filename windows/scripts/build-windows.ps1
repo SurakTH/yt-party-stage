@@ -7,6 +7,19 @@
 
 $ErrorActionPreference = "Stop"
 
+function Get-Sha256Hex {
+    param([Parameter(Mandatory = $true)][string]$FilePath)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($FilePath)
+    try {
+        $hashBytes = $sha.ComputeHash($stream)
+        return ([System.BitConverter]::ToString($hashBytes).Replace("-", "").ToLowerInvariant())
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
 # Ensure dotnet is on PATH if freshly installed
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     $dotnetDir = Join-Path $env:ProgramFiles "dotnet"
@@ -145,7 +158,7 @@ try {
         )
 
         $sumLines = @()
-        $zipHash = (Get-FileHash -Path $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $zipHash = Get-Sha256Hex -FilePath $ZipPath
         $sumLines += "$zipHash  $ZipName"
 
         if ($BuildInstaller) {
@@ -165,7 +178,7 @@ try {
                 $setupName = "Party-Karaoke-$AppVersion-win-x64-setup.exe"
                 $setupPath = Join-Path $DistDir $setupName
                 if (Test-Path $setupPath) {
-                    $setupHash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $setupHash = Get-Sha256Hex -FilePath $setupPath
                     $sumLines += "$setupHash  $setupName"
                 }
             } else {
