@@ -8,7 +8,7 @@ All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) wil
 - **Controller Status Contract (`GET /api/controller/status`):** Stable `schemaVersion: 1` JSON endpoint exposing `appVersion`, `port`, join URLs, and live party summary for desktop controllers.
 - **External Data Directory Support:** Added `KARAOKE_DATA_DIR` and `DATA_FILE_PATH` environment variable support in `server/index.js` so packaged desktop apps can store `state.json` and `uploads/` outside the app bundle.
 - **Clean Port Conflict Handling:** `createKaraokeServer().start()` now rejects cleanly with `EADDRINUSE` and exits with code 1 when executed directly on an occupied port.
-- **Native macOS Controller App (`macos/`):** Self-contained SwiftUI `Party Karaoke.app` (Apple Silicon `arm64`) with bundled Node.js runtime, Menu Bar controller, CoreImage QR Code, Prevent Sleep (`IOPMAssertion`), browser launch for `/tv`, General & Advanced settings, and `.dmg` packaging pipeline (`npm run build:mac`).
+- **Native macOS Controller App (`macos/`):** Self-contained SwiftUI `Party Karaoke.app` (Apple Silicon `arm64`) with bundled Node.js runtime, Menu Bar controller, CoreImage QR Code, Prevent Sleep (`IOPMAssertion`), browser launch for `/tv`, General & Advanced settings, smart Menu Bar hide & quit confirmation, safe Trash-based **Reset Party Data** & **Factory Reset**, and `.dmg` packaging pipeline (`npm run build:mac`).
 - **Governance & Resilient Release Automation:** Added `CONTRIBUTING.md`, `AGENTS.md`, `scripts/version-bump.mjs`, `scripts/release-check.mjs`, and 2-job `.github/workflows/release.yml` (core release + non-blocking macOS DMG attachment).
 
 ## [2.0.0] - 2026-12-15
