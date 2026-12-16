@@ -138,7 +138,9 @@ export function RemotePage({ defaultTab = 'search' }) {
             id: nowPlaying.id,
             videoId: nowPlaying.videoId,
             title: nowPlaying.title,
-            subtitle: `ขอโดย: ${nowPlaying.singerName}`,
+            subtitle: nowPlaying.isAutoDj
+              ? '🤖 Auto-DJ • เพิ่มเพลงแทรกได้ทันที'
+              : `ขอโดย: ${nowPlaying.singerName}`,
             thumbnail: nowPlaying.thumbnail,
             isLiveSlot: false,
           }
@@ -371,7 +373,14 @@ export function RemotePage({ defaultTab = 'search' }) {
         </header>
 
         {showNameModal && (
-          <div className="surface-panel" style={{ padding: 12, marginBottom: 14 }}>
+          <form
+            className="surface-panel"
+            style={{ padding: 12, marginBottom: 14 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setShowNameModal(false);
+            }}
+          >
             <label
               style={{
                 display: 'block',
@@ -390,11 +399,11 @@ export function RemotePage({ defaultTab = 'search' }) {
                 onChange={(e) => setSingerName(e.target.value)}
                 maxLength={40}
               />
-              <button className="btn-primary" onClick={() => setShowNameModal(false)}>
+              <button type="submit" className="btn-primary">
                 ตกลง
               </button>
             </div>
-          </div>
+          </form>
         )}
 
         {showPinModal && !isHostUnlocked && (
@@ -425,8 +434,8 @@ export function RemotePage({ defaultTab = 'search' }) {
           </form>
         )}
 
-        {/* Activity Selector */}
-        {tab !== 'host' && state && (
+        {/* Activity Selector (hidden on Host tab and Tonight's Schedule overview) */}
+        {tab !== 'host' && !(tab === 'queue' && queueSubTab === 'schedule') && state && (
           <div style={{ marginBottom: 14 }}>
             <ActivitySelector
               state={state}
@@ -622,7 +631,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                       padding: '10px 12px',
                       marginBottom: 12,
                       borderRadius: 12,
-                      background: 'rgba(246, 210, 126, 0.1)',
+                      background: 'var(--accent-soft)',
                       border: '1px solid var(--border-gold)',
                       textAlign: 'center',
                     }}
@@ -828,7 +837,16 @@ export function RemotePage({ defaultTab = 'search' }) {
                       style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
                     />
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+                      <div
+                        style={{
+                          fontWeight: 600,
+                          fontSize: 'var(--text-sm)',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                        }}
+                      >
                         {activeControlMedia.title}
                       </div>
                       <div style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)' }}>
@@ -989,6 +1007,8 @@ export function RemotePage({ defaultTab = 'search' }) {
                   </div>
                   <SpinWheelPanel
                     history={history}
+                    queues={queues}
+                    nowPlaying={nowPlaying}
                     onSpin={triggerSpinWheel}
                     showToast={showToast}
                   />

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { FireworksCanvas } from './FireworksCanvas.jsx';
 import { playPartySfx, playWheelTick } from '../utils/partySfx.js';
@@ -32,11 +32,15 @@ function describeSlice(cx, cy, r, startAngle, endAngle) {
 
 export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) {
   const [rotation, setRotation] = useState(0);
+  const [spinning, setSpinning] = useState(false);
   const [done, setDone] = useState(false);
+  const voiceEnabledRef = useRef(voiceEnabled);
+  voiceEnabledRef.current = voiceEnabled;
 
   useEffect(() => {
     if (!spinEvent) return;
     setDone(false);
+    setSpinning(false);
     setRotation(0);
 
     const n = spinEvent.items.length;
@@ -44,8 +48,10 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
     const targetSliceCenter = spinEvent.winnerIndex * sliceDeg + sliceDeg / 2;
     const finalDeg = 360 * 6 + (360 - targetSliceCenter);
 
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setSpinning(true);
         setRotation(finalDeg);
       });
     });
@@ -59,8 +65,9 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
     let cancelSpeech = () => {};
     const finishTimer = setTimeout(() => {
       setDone(true);
+      setSpinning(false);
       playPartySfx('cheer');
-      if (voiceEnabled) {
+      if (voiceEnabledRef.current) {
         cancelSpeech = speakThai(`ผู้โชคดีคือ ${spinEvent.winner} ค่ะ!`, {
           chime: 'celebrate',
         });
@@ -68,12 +75,13 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
     }, 4600);
 
     return () => {
-      cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
       tickTimers.forEach(clearTimeout);
       clearTimeout(finishTimer);
       cancelSpeech();
     };
-  }, [spinEvent, voiceEnabled]);
+  }, [spinEvent]);
 
   if (!spinEvent) return null;
 
@@ -82,7 +90,7 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
 
   return (
     <div className="song-popup-dimmer" role="dialog" aria-modal="true" aria-label="วงล้อสุ่มปาร์ตี้">
-      {done && <FireworksCanvas active={true} intense={true} />}
+      {done && <FireworksCanvas active={true} intense={true} contained={true} />}
       <div
         className="song-popup-center-card"
         style={{ width: 'min(540px, 92vw)', zIndex: 5, gap: 12 }}
@@ -128,7 +136,7 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
             height={300}
             style={{
               transform: `rotate(${rotation}deg)`,
-              transition: 'transform 4.6s cubic-bezier(0.14, 0.85, 0.22, 1)',
+              transition: spinning ? 'transform 4.6s cubic-bezier(0.14, 0.85, 0.22, 1)' : 'none',
               filter: 'drop-shadow(0 16px 36px rgba(0,0,0,0.65))',
             }}
           >
@@ -138,6 +146,8 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
               const midA = startA + sliceDeg / 2;
               const textPos = polarToCartesian(150, 150, 96, midA);
               const shortLabel = label.length > 11 ? `${label.slice(0, 10)}…` : label;
+
+              const textAngle = midA > 180 ? midA + 90 : midA - 90;
 
               return (
                 <g key={`${label}-${idx}`}>
@@ -155,7 +165,7 @@ export function TvSpinWheelOverlay({ spinEvent, voiceEnabled = true, onClose }) 
                     fontWeight="700"
                     textAnchor="middle"
                     dominantBaseline="middle"
-                    transform={`rotate(${midA - 90}, ${textPos.x}, ${textPos.y})`}
+                    transform={`rotate(${textAngle}, ${textPos.x}, ${textPos.y})`}
                   >
                     {shortLabel}
                   </text>

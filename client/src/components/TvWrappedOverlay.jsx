@@ -10,13 +10,15 @@ export function TvWrappedOverlay({ open, history = [], roomTitle = '', onClose }
 
   return (
     <div className="event-countdown-overlay" role="dialog" aria-modal="true" aria-label="สรุปสถิติปาร์ตี้คืนนี้">
-      <FireworksCanvas active={true} intense={true} />
+      <FireworksCanvas active={true} intense={true} contained={true} />
       <div
         className="surface-panel"
         style={{
           position: 'relative',
           zIndex: 5,
           width: 'min(780px, 92vw)',
+          maxHeight: '90vh',
+          overflowY: 'auto',
           padding: '28px 28px 24px',
           textAlign: 'left',
           border: '2px solid var(--champagne)',
@@ -39,13 +41,13 @@ export function TvWrappedOverlay({ open, history = [], roomTitle = '', onClose }
             สรุปสถิติปาร์ตี้คืนนี้ (Party Wrapped)
           </span>
         </div>
-        <h2 className="font-display" style={{ margin: '0 0 18px', fontSize: '1.75rem' }}>
+        <h2 className="font-display" style={{ margin: '0 0 18px', fontSize: '1.75rem', paddingRight: 44 }}>
           {roomTitle || 'Party Karaoke Stage'}
         </h2>
 
         {/* 3 Big Summary Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 18 }}>
-          <div style={{ padding: 14, borderRadius: 14, background: 'rgba(246, 210, 126, 0.12)', border: '1px solid var(--border-gold)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginBottom: 18 }}>
+          <div style={{ padding: 14, borderRadius: 14, background: 'var(--accent-soft)', border: '1px solid var(--border-gold)', minWidth: 0 }}>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Music2 size={15} color="var(--champagne)" /> เพลงที่ร้องทั้งหมด
             </div>
@@ -53,7 +55,7 @@ export function TvWrappedOverlay({ open, history = [], roomTitle = '', onClose }
               {stats.totalSongs} เพลง
             </div>
           </div>
-          <div style={{ padding: 14, borderRadius: 14, background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)' }}>
+          <div style={{ padding: 14, borderRadius: 14, background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', minWidth: 0 }}>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Users size={15} color="var(--champagne)" /> นักร้องร่วมแจม
             </div>
@@ -61,7 +63,7 @@ export function TvWrappedOverlay({ open, history = [], roomTitle = '', onClose }
               {stats.uniqueSingers} คน
             </div>
           </div>
-          <div style={{ padding: 14, borderRadius: 14, background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)' }}>
+          <div style={{ padding: 14, borderRadius: 14, background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)', minWidth: 0 }}>
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Award size={15} color="var(--champagne)" /> เวลาร้องรวม
             </div>
@@ -72,8 +74,8 @@ export function TvWrappedOverlay({ open, history = [], roomTitle = '', onClose }
         </div>
 
         {/* Leaderboards */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-          <div style={{ padding: 14, borderRadius: 14, background: 'rgba(6,9,22,0.6)', border: '1px solid var(--border-subtle)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
+          <div style={{ padding: 14, borderRadius: 14, background: 'var(--input-bg)', border: '1px solid var(--border-subtle)', minWidth: 0 }}>
             <div className="font-display" style={{ fontWeight: 700, marginBottom: 8, color: 'var(--champagne-bright)' }}>
               🎤 นักร้องตัวท็อปคืนนี้
             </div>
@@ -81,15 +83,17 @@ export function TvWrappedOverlay({ open, history = [], roomTitle = '', onClose }
               <p style={{ margin: 0, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>ยังไม่มีข้อมูล</p>
             ) : (
               stats.topSingers.slice(0, 3).map((s, idx) => (
-                <div key={s.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', fontSize: 'var(--text-sm)' }}>
-                  <span>{medals[idx] || '🎵'} {s.name}</span>
-                  <strong className="tabular" style={{ color: 'var(--champagne)' }}>{s.count} เพลง</strong>
+                <div key={s.name} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '5px 0', fontSize: 'var(--text-sm)', minWidth: 0 }}>
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+                    {medals[idx] || '🎵'} {s.name}
+                  </span>
+                  <strong className="tabular" style={{ color: 'var(--champagne)', flexShrink: 0 }}>{s.count} เพลง</strong>
                 </div>
               ))
             )}
           </div>
 
-          <div style={{ padding: 14, borderRadius: 14, background: 'rgba(6,9,22,0.6)', border: '1px solid var(--border-subtle)' }}>
+          <div style={{ padding: 14, borderRadius: 14, background: 'var(--input-bg)', border: '1px solid var(--border-subtle)', minWidth: 0 }}>
             <div className="font-display" style={{ fontWeight: 700, marginBottom: 8, color: 'var(--champagne-bright)' }}>
               🔥 เพลงฮิตประจำงาน
             </div>
@@ -97,8 +101,8 @@ export function TvWrappedOverlay({ open, history = [], roomTitle = '', onClose }
               <p style={{ margin: 0, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>ยังไม่มีข้อมูล</p>
             ) : (
               stats.topSongs.slice(0, 3).map((s, idx) => (
-                <div key={s.videoId} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '5px 0', fontSize: 'var(--text-sm)' }}>
-                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div key={s.videoId} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '5px 0', fontSize: 'var(--text-sm)', minWidth: 0 }}>
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
                     {medals[idx] || '🎵'} {s.title}
                   </span>
                   <strong className="tabular" style={{ color: 'var(--champagne)', flexShrink: 0 }}>{s.count}x</strong>

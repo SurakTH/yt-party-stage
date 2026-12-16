@@ -71,7 +71,7 @@ export function ActivitySelector({
                 className="tabular"
                 style={{
                   background: isSelected
-                    ? 'rgba(246, 210, 126, 0.28)'
+                    ? 'var(--accent-soft)'
                     : 'rgba(255, 255, 255, 0.08)',
                   padding: '2px 8px',
                   borderRadius: 999,

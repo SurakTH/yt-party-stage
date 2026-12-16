@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link2, ListPlus, MessageSquareText, Plus, Search, Shuffle } from 'lucide-react';
 
 function looksLikeYouTubeUrl(val) {
@@ -37,85 +37,122 @@ export function SongSearchBox({
   const [addedIds, setAddedIds] = useState({});
   const [errorMsg, setErrorMsg] = useState('');
 
+  const onAddBatchRef = useRef(onAddBatch);
+  onAddBatchRef.current = onAddBatch;
+  const canAddBatch = Boolean(onAddBatch);
+  const lastResolvedQueryRef = useRef('');
+  const lastSearchKeyRef = useRef('');
+  const addedTimersRef = useRef(new Set());
+
+  useEffect(() => {
+    const timers = addedTimersRef.current;
+    return () => {
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
+
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed || !looksLikeYouTubeUrl(trimmed)) {
+      lastResolvedQueryRef.current = '';
       setResolvedVideo(null);
       setResolvedPlaylist(null);
       return;
     }
+    if (trimmed === lastResolvedQueryRef.current) {
+      return;
+    }
+
     let cancelled = false;
-    setSearching(true);
-    setErrorMsg('');
+    const controller = new AbortController();
+    const debounceTimer = setTimeout(() => {
+      lastResolvedQueryRef.current = trimmed;
+      setSearching(true);
+      setErrorMsg('');
 
-    const isPlaylist = hasYouTubePlaylistParam(trimmed);
-    const hasVideo = hasSingleVideoHint(trimmed);
+      const isPlaylist = hasYouTubePlaylistParam(trimmed);
+      const hasVideo = hasSingleVideoHint(trimmed);
 
-    const tasks = [];
-    if (isPlaylist && onAddBatch) {
-      tasks.push(
-        fetch('/api/resolve-playlist', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: trimmed, limit: 25 }),
-        })
-          .then((r) => (r.ok ? r.json() : r.json().then((d) => Promise.reject(d))))
-          .then((data) => {
-            if (!cancelled) setResolvedPlaylist(data?.playlist || null);
+      const tasks = [];
+      if (isPlaylist && onAddBatchRef.current) {
+        tasks.push(
+          fetch('/api/resolve-playlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: trimmed, limit: 25 }),
+            signal: controller.signal,
           })
-          .catch((err) => {
-            if (!cancelled) {
-              setResolvedPlaylist(null);
-              if (!hasVideo) {
-                setErrorMsg(err?.error || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ');
+            .then((r) => (r.ok ? r.json() : r.json().then((d) => Promise.reject(d))))
+            .then((data) => {
+              if (!cancelled) setResolvedPlaylist(data?.playlist || null);
+            })
+            .catch((err) => {
+              if (!cancelled && err?.name !== 'AbortError') {
+                setResolvedPlaylist(null);
+                if (!hasVideo) {
+                  setErrorMsg(err?.error || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ');
+                }
               }
-            }
-          })
-      );
-    } else {
-      setResolvedPlaylist(null);
-    }
+            })
+        );
+      } else {
+        setResolvedPlaylist(null);
+      }
 
-    if (!isPlaylist || hasVideo) {
-      tasks.push(
-        fetch('/api/resolve-url', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: trimmed }),
-        })
-          .then((r) => (r.ok ? r.json() : Promise.reject()))
-          .then((data) => {
-            if (!cancelled && data?.video) {
-              setResolvedVideo(data.video);
-            }
+      if (!isPlaylist || hasVideo) {
+        tasks.push(
+          fetch('/api/resolve-url', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: trimmed }),
+            signal: controller.signal,
           })
-          .catch(() => {
-            if (!cancelled) {
-              setResolvedVideo(null);
-              if (!isPlaylist) setErrorMsg('ไม่พบวิดีโอจากลิงก์นี้');
-            }
-          })
-      );
-    } else {
-      setResolvedVideo(null);
-    }
+            .then((r) => (r.ok ? r.json() : r.json().then((d) => Promise.reject(d))))
+            .then((data) => {
+              if (!cancelled && data?.video) {
+                setResolvedVideo(data.video);
+              }
+            })
+            .catch((err) => {
+              if (!cancelled && err?.name !== 'AbortError') {
+                setResolvedVideo(null);
+                if (!isPlaylist) setErrorMsg(err?.error || 'ไม่พบวิดีโอจากลิงก์นี้');
+              }
+            })
+        );
+      } else {
+        setResolvedVideo(null);
+      }
 
-    Promise.all(tasks).finally(() => {
-      if (!cancelled) setSearching(false);
-    });
+      Promise.all(tasks).finally(() => {
+        if (!cancelled) setSearching(false);
+      });
+    }, 300);
 
     return () => {
       cancelled = true;
+      clearTimeout(debounceTimer);
+      controller.abort();
     };
-  }, [query, onAddBatch]);
+  }, [query, canAddBatch]);
 
   const runSearch = async (e, overrideKaraoke) => {
     e?.preventDefault();
     const q = query.trim();
     if (!q || looksLikeYouTubeUrl(q)) return;
+    if (q.length < 2) {
+      setErrorMsg('กรุณาพิมพ์อย่างน้อย 2 ตัวอักษร');
+      return;
+    }
 
     const useKaraoke =
       typeof overrideKaraoke === 'boolean' ? overrideKaraoke : karaokeOnly;
+    const searchKey = `${q.toLowerCase()}|${useKaraoke ? 1 : 0}`;
+    if (searchKey === lastSearchKeyRef.current && results.length > 0 && !errorMsg) {
+      return;
+    }
+
     setSearching(true);
     setErrorMsg('');
     setResolvedVideo(null);
@@ -124,6 +161,11 @@ export function SongSearchBox({
         `/api/search?q=${encodeURIComponent(q)}&karaoke=${useKaraoke ? '1' : '0'}`
       );
       const data = await resp.json();
+      if (!resp.ok) {
+        setErrorMsg(data?.error || 'ค้นหา YouTube ไม่สำเร็จ');
+        return;
+      }
+      lastSearchKeyRef.current = searchKey;
       setResults(Array.isArray(data.results) ? data.results : []);
     } catch {
       setErrorMsg('ค้นหา YouTube ไม่สำเร็จ');
@@ -137,9 +179,11 @@ export function SongSearchBox({
     if (res?.ok !== false) {
       setSiriMessage('');
       setAddedIds((prev) => ({ ...prev, [video.videoId]: true }));
-      setTimeout(() => {
+      const t = setTimeout(() => {
+        addedTimersRef.current.delete(t);
         setAddedIds((prev) => ({ ...prev, [video.videoId]: false }));
       }, 1800);
+      addedTimersRef.current.add(t);
     }
   };
 
@@ -159,7 +203,7 @@ export function SongSearchBox({
           onChange={(e) => setQuery(e.target.value)}
           aria-label="ค้นหาเพลงหรือวางลิงก์ YouTube"
         />
-        <button type="submit" className="btn-primary" style={{ flexShrink: 0 }}>
+        <button type="submit" className="btn-primary" style={{ flexShrink: 0 }} disabled={searching}>
           <Search size={18} />
           {compact ? '' : 'ค้นหา'}
         </button>
@@ -255,8 +299,14 @@ export function SongSearchBox({
               disabled={addingPlaylist}
               onClick={async () => {
                 setAddingPlaylist(true);
-                await onAddBatch(resolvedPlaylist.videos, false);
+                const res = await onAddBatchRef.current?.(resolvedPlaylist.videos, false);
                 setAddingPlaylist(false);
+                if (res?.ok) {
+                  setResolvedPlaylist(null);
+                  setResolvedVideo(null);
+                  setQuery('');
+                  lastResolvedQueryRef.current = '';
+                }
               }}
             >
               <Plus size={16} />
@@ -269,8 +319,14 @@ export function SongSearchBox({
               disabled={addingPlaylist}
               onClick={async () => {
                 setAddingPlaylist(true);
-                await onAddBatch(resolvedPlaylist.videos, true);
+                const res = await onAddBatchRef.current?.(resolvedPlaylist.videos, true);
                 setAddingPlaylist(false);
+                if (res?.ok) {
+                  setResolvedPlaylist(null);
+                  setResolvedVideo(null);
+                  setQuery('');
+                  lastResolvedQueryRef.current = '';
+                }
               }}
             >
               <Shuffle size={15} />

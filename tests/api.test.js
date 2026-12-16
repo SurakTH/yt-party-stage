@@ -791,3 +791,115 @@ test('Party v3 features: queue:add-batch (playlist safety), Auto-DJ + immediate 
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Audit hardening: YouTube rate limiter returns 429, Auto-DJ auto-starts when toggled ON idle, and Auto-DJ never blocks finish_song', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-audit-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: false,
+    ytRateLimitMax: 2,
+    ytRateWindowMs: 60000,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const tv = createClient(baseUrl, { transports: ['websocket'] });
+  const guest = createClient(baseUrl, { transports: ['websocket'] });
+
+  try {
+    await Promise.all([
+      new Promise((r) => tv.on('connect', r)),
+      new Promise((r) => guest.on('connect', r)),
+    ]);
+    tv.emit('tv:register');
+    await new Promise((r) => setTimeout(r, 40));
+
+    // 1. Per-IP rate limiter on YouTube endpoints returns 429 after ytRateLimitMax requests
+    const r1 = await fetch(`${baseUrl}/api/search`);
+    assert.equal(r1.status, 200); // empty q bypasses YouTube lookup
+    const r2 = await fetch(`${baseUrl}/api/resolve-url`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'invalid' }),
+    });
+    assert.equal(r2.status, 400);
+    const r3 = await fetch(`${baseUrl}/api/resolve-url`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'invalid' }),
+    });
+    assert.equal(r3.status, 400);
+    const r4 = await fetch(`${baseUrl}/api/resolve-url`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'invalid' }),
+    });
+    assert.equal(r4.status, 429);
+
+    // 2. Auto-DJ auto-starts immediately when toggled ON while idle with history
+    srv.store.state.history = [
+      {
+        id: 'h1',
+        videoId: 'dQw4w9WgXcQ',
+        title: 'History Track',
+        singerName: 'พีท',
+      },
+    ];
+    srv.store.state.nowPlaying = null;
+    await emitWithAck(guest, 'settings:update', {
+      pin: '1234',
+      party: { autoDjEnabled: true },
+    });
+    assert.equal(srv.store.state.nowPlaying?.isAutoDj, true);
+    assert.equal(srv.store.state.nowPlaying?.videoId, 'dQw4w9WgXcQ');
+
+    // 3. Auto-DJ does NOT block finish_song schedule transition
+    await emitWithAck(guest, 'schedule:save', {
+      pin: '1234',
+      slots: [
+        {
+          id: 's1',
+          title: 'Warmup',
+          startTime: '20:00',
+          endTime: '22:00',
+          mode: 'karaoke',
+          transitionMode: 'finish_song',
+          enabled: true,
+        },
+        {
+          id: 's2',
+          title: 'Countdown',
+          startTime: '22:00',
+          endTime: '22:15',
+          mode: 'custom_screen',
+          transitionMode: 'hard_cut',
+          enabled: true,
+        },
+      ],
+    });
+    await emitWithAck(guest, 'schedule:toggle-enabled', { pin: '1234', enabled: true });
+
+    // Re-seed Auto-DJ playing in slot s1
+    srv.runSchedulerTick(new Date('2026-12-31T21:59:58'));
+    srv.store.state.nowPlaying = {
+      id: 'adj1',
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Auto-DJ Filler',
+      singerName: 'Auto-DJ',
+      isAutoDj: true,
+    };
+
+    const tickAt22 = srv.runSchedulerTick(new Date('2026-12-31T22:00:01'));
+    assert.equal(tickAt22.waitingForSongEnd, false);
+    assert.equal(tickAt22.effectiveMode, 'custom_screen');
+    assert.equal(tickAt22.activeSlot?.id, 's2');
+  } finally {
+    tv.disconnect();
+    guest.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

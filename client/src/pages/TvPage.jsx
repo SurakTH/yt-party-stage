@@ -137,6 +137,8 @@ export function TvPage() {
   const popupCleanupRef = useRef(null);
   const welcomeCleanupRef = useRef(null);
   const announceCleanupRef = useRef(null);
+  const photoTimerRef = useRef(null);
+  const reactionTimersRef = useRef(new Set());
   const latestRef = useRef({});
 
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
@@ -168,10 +170,14 @@ export function TvPage() {
 
   // Cleanup timers/speech ONLY on TvPage unmount
   useEffect(() => {
+    const rTimers = reactionTimersRef.current;
     return () => {
       popupCleanupRef.current?.();
       welcomeCleanupRef.current?.();
       announceCleanupRef.current?.();
+      if (photoTimerRef.current) clearTimeout(photoTimerRef.current);
+      for (const t of rTimers) clearTimeout(t);
+      rTimers.clear();
     };
   }, []);
 
@@ -238,9 +244,11 @@ export function TvPage() {
         offsetRight,
       };
       setFloatingReactions((prev) => [...prev.slice(-14), item]);
-      setTimeout(() => {
+      const rTimer = setTimeout(() => {
+        reactionTimersRef.current.delete(rTimer);
         setFloatingReactions((prev) => prev.filter((r) => r.id !== item.id));
       }, 3200);
+      reactionTimersRef.current.add(rTimer);
     }
   }, [
     reactionEvent,
@@ -249,16 +257,17 @@ export function TvPage() {
     state?.settings?.party?.soundboardEnabled,
   ]);
 
-  // Handle Party Photo Polaroid (bottom-right for 6.2s)
+  // Handle Party Photo Polaroid (bottom-left for 6.2s without clearing timer on clearPhotoEvent)
   useEffect(() => {
     if (!photoEvent) return;
     const ev = photoEvent;
     clearPhotoEvent();
     setActivePhoto(ev);
-    const t = setTimeout(() => {
+    if (photoTimerRef.current) clearTimeout(photoTimerRef.current);
+    photoTimerRef.current = setTimeout(() => {
+      photoTimerRef.current = null;
       setActivePhoto((curr) => (curr?.id === ev.id ? null : curr));
     }, 6200);
-    return () => clearTimeout(t);
   }, [photoEvent, clearPhotoEvent]);
 
   // Handle Spin Wheel Event
@@ -375,8 +384,8 @@ export function TvPage() {
       return;
     }
 
-    // 2. Karaoke / MV Song Pop-up
-    if (!nowPlaying?.id || effectiveMode !== 'karaoke') {
+    // 2. Karaoke / MV Song Pop-up (skip for Auto-DJ background filler)
+    if (!nowPlaying?.id || effectiveMode !== 'karaoke' || nowPlaying?.isAutoDj) {
       popupCleanupRef.current?.();
       popupCleanupRef.current = null;
       lastPopupKeyRef.current = null;
@@ -462,6 +471,7 @@ export function TvPage() {
     };
   }, [
     nowPlaying?.id,
+    nowPlaying?.isAutoDj,
     effectiveMode,
     activeSlot?.id,
     activeSlot?.youtubeVideoId,
@@ -718,8 +728,13 @@ export function TvPage() {
     const onKeyDown = (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       const key = e.key.toLowerCase();
-      if (key === 'escape' && drawer) {
-        setDrawer(null);
+      if (key === 'escape') {
+        if (duplicateConfirm) setDuplicateConfirm(null);
+        else if (showAnnounceModal) setShowAnnounceModal(false);
+        else if (showSpinModal) setShowSpinModal(false);
+        else if (activeSpin) setActiveSpin(null);
+        else if (showWrapped) setShowWrapped(false);
+        else if (drawer) setDrawer(null);
       } else if (key === 'q') {
         e.preventDefault();
         emitTvToggleQr();
@@ -752,6 +767,11 @@ export function TvPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     drawer,
+    duplicateConfirm,
+    showAnnounceModal,
+    showSpinModal,
+    activeSpin,
+    showWrapped,
     emitTvToggleQr,
     effectiveMode,
     nowPlaying,
@@ -831,7 +851,11 @@ export function TvPage() {
       setDuplicateConfirm({ video, siriMessage });
       return { ok: false, duplicatePrompt: true };
     }
-    return addSong(video, selectedQueueKey, siriMessage);
+    const res = await addSong(video, selectedQueueKey, siriMessage);
+    if (res?.ok) {
+      showToast(`เพิ่ม "${video.title.slice(0, 22)}..." ลงคิวแล้ว`);
+    }
+    return res;
   };
 
   const handleTvAddBatch = async (videos, shuffle = false) => {
@@ -871,9 +895,10 @@ export function TvPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 {/* Playback Controls */}
                 <div className="surface-panel" style={{ padding: 14 }}>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                     <button
                       className="btn-primary"
+                      style={{ flex: 1 }}
                       onClick={() =>
                         sendPlayerCmd(state.playerState.isPlaying ? 'pause' : 'play')
                       }
@@ -882,28 +907,43 @@ export function TvPage() {
                       {state.playerState.isPlaying ? 'หยุด' : 'เล่น'}
                     </button>
                     {effectiveMode !== 'youtube_live' && (
-                      <button className="btn-secondary" onClick={() => sendPlayerCmd('skip')}>
+                      <button className="btn-secondary" style={{ flex: 1 }} onClick={() => sendPlayerCmd('skip')}>
                         <SkipForward size={17} />
                         ข้ามเพลง
                       </button>
                     )}
-                    <button className="btn-secondary" onClick={() => sendPlayerCmd('replay')}>
+                    <button className="btn-secondary" style={{ flex: 1 }} onClick={() => sendPlayerCmd('replay')}>
                       <RotateCcw size={17} />
                       เริ่มใหม่
                     </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
                     <button
                       className="btn-secondary"
+                      style={{ minHeight: 38, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
                       onClick={() => setShowAnnounceModal(true)}
                     >
-                      <Megaphone size={17} color="var(--champagne)" />
+                      <Megaphone size={15} color="var(--champagne)" />
                       ประกาศสิริ
                     </button>
                     <button
                       className="btn-secondary"
+                      style={{ minHeight: 38, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
                       onClick={() => setShowSpinModal(true)}
                     >
-                      <Dices size={17} color="var(--champagne)" />
+                      <Dices size={15} color="var(--champagne)" />
                       วงล้อสุ่ม
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      style={{ minHeight: 38, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+                      onClick={() => {
+                        setDrawer(null);
+                        setShowWrapped(true);
+                      }}
+                    >
+                      <Trophy size={15} color="var(--champagne)" />
+                      สรุปคืนนี้
                     </button>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1038,7 +1078,7 @@ export function TvPage() {
                               type="button"
                               className="btn-secondary"
                               style={{ minHeight: 34, padding: '4px 10px', fontSize: '0.8rem', flexShrink: 0 }}
-                              onClick={() => addSong(item, selectedQueueKey, '')}
+                              onClick={() => handleTvAddSong(item, '')}
                             >
                               <Plus size={14} />
                               ร้องอีก
@@ -1433,9 +1473,29 @@ export function TvPage() {
                 >
                   {nowPlaying.title}
                 </span>
-                <span style={{ color: 'var(--champagne)', fontSize: 'var(--text-sm)', flexShrink: 0 }}>
-                  ({nowPlaying.singerName})
-                </span>
+                {nowPlaying.isAutoDj ? (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '3px 10px',
+                      borderRadius: 999,
+                      background: 'var(--accent-soft)',
+                      border: '1px solid var(--border-gold)',
+                      color: 'var(--champagne-bright)',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      flexShrink: 0,
+                    }}
+                  >
+                    🤖 Auto-DJ • แทรกคิวได้ทันที
+                  </span>
+                ) : (
+                  <span style={{ color: 'var(--champagne)', fontSize: 'var(--text-sm)', flexShrink: 0 }}>
+                    ({nowPlaying.singerName})
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1554,7 +1614,7 @@ export function TvPage() {
             padding: '76px 60px 32px',
             backgroundImage:
               state.settings.lobbyBg === 'gradient'
-                ? 'radial-gradient(circle at 75% 35%, rgba(246, 210, 126, 0.16), transparent 55%), linear-gradient(160deg, #060916 0%, #0E1736 100%)'
+                ? 'var(--lobby-grad)'
                 : `linear-gradient(90deg, rgba(6,9,22,0.84) 0%, rgba(6,9,22,0.48) 55%, rgba(6,9,22,0.68) 100%), url(${
                     state.settings.lobbyBg || '/assets/ny-stage-backdrop.jpg'
                   })`,
@@ -1565,17 +1625,7 @@ export function TvPage() {
           <FireworksCanvas active={state.settings.lobbyFireworks !== false} intense={false} />
           {warningBannerText && <div className="tv-warning-banner tabular">{warningBannerText}</div>}
 
-          <div
-            style={{
-              flex: 1,
-              display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1.15fr) auto',
-              alignItems: 'center',
-              gap: 48,
-              position: 'relative',
-              zIndex: 5,
-            }}
-          >
+          <div className="tv-lobby-grid">
             {/* Left Poster Typography + Single Clear CTA */}
             <div style={{ maxWidth: 640 }}>
               <div
@@ -1681,7 +1731,7 @@ export function TvPage() {
                       minWidth: 200,
                       padding: '10px 14px',
                       borderRadius: 14,
-                      background: isNow ? 'rgba(246,210,126,0.16)' : 'rgba(12,18,38,0.65)',
+                      background: isNow ? 'var(--accent-soft)' : 'var(--surface-bar)',
                       border: isNow ? '1px solid var(--champagne)' : '1px solid var(--border-subtle)',
                     }}
                   >
@@ -1709,7 +1759,7 @@ export function TvPage() {
       {/* Giant Center-Screen 10-Second Countdown Overlay */}
       {activeCountdownDisplay && (
         <div className="event-countdown-overlay">
-          <FireworksCanvas active={true} intense={true} />
+          <FireworksCanvas active={true} intense={true} contained={true} />
           <div style={{ position: 'relative', zIndex: 5 }}>
             <div
               className="font-display"
@@ -1781,7 +1831,7 @@ export function TvPage() {
                 gap: 8,
                 padding: '6px 16px',
                 borderRadius: 999,
-                background: 'rgba(246, 210, 126, 0.16)',
+                background: 'var(--accent-soft)',
                 border: '1px solid var(--border-gold)',
                 color: 'var(--champagne-bright)',
                 fontWeight: 700,
@@ -1808,7 +1858,7 @@ export function TvPage() {
       )}
 
       {/* Big Center-Screen Next-Song Pop-up with Dark Overlay / Dimmer */}
-      {songPopup && !announcePopup && !welcomeSplash && !activeCountdownDisplay && (
+      {songPopup && !announcePopup && !welcomeSplash && !activeCountdownDisplay && !activeSpin && !showWrapped && (
         <div className="song-popup-dimmer" role="status">
           <div className="song-popup-center-card">
             <button
@@ -1840,7 +1890,7 @@ export function TvPage() {
                 gap: 8,
                 padding: '6px 16px',
                 borderRadius: 999,
-                background: 'rgba(246, 210, 126, 0.16)',
+                background: 'var(--accent-soft)',
                 border: '1px solid var(--border-gold)',
                 color: 'var(--champagne-bright)',
                 fontWeight: 700,
@@ -1902,7 +1952,7 @@ export function TvPage() {
       {/* New Activity Welcome Splash (Pauses song until Siri finishes) */}
       {welcomeSplash && (
         <div className="event-countdown-overlay">
-          <FireworksCanvas active={true} intense={true} />
+          <FireworksCanvas active={true} intense={true} contained={true} />
           <div style={{ position: 'relative', zIndex: 5, maxWidth: 820 }}>
             <Sparkles size={52} color="var(--champagne-bright)" style={{ marginBottom: 16 }} />
             <div
@@ -1973,6 +2023,8 @@ export function TvPage() {
             <div className="schedule-modal-body">
               <SpinWheelPanel
                 history={history}
+                queues={queues}
+                nowPlaying={nowPlaying}
                 onSpin={triggerSpinWheel}
                 showToast={showToast}
                 onAfterSpin={() => {

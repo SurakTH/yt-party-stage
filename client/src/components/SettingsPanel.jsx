@@ -402,7 +402,7 @@ export function SettingsPanel({
               alignItems: 'center',
               gap: 10,
               padding: 12,
-              background: 'rgba(6, 9, 22, 0.7)',
+              background: 'var(--input-bg)',
               borderRadius: 'var(--radius-md)',
             }}
           >

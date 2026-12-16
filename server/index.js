@@ -61,6 +61,8 @@ export function createKaraokeServer(options = {}) {
   const dataFilePath = options.dataFilePath || DEFAULT_DATA_PATH;
   const startTicker = options.startTicker !== false;
   const trustLocalhost = options.trustLocalhost !== false;
+  const ytRateLimitMax = Math.max(1, Number(options.ytRateLimitMax ?? 25));
+  const ytRateWindowMs = Math.max(1000, Number(options.ytRateWindowMs ?? 60 * 1000));
 
   const store = new StateStore(dataFilePath);
   const app = express();
@@ -69,8 +71,9 @@ export function createKaraokeServer(options = {}) {
     cors: { origin: false },
   });
 
-  // Track PIN failures per IP to prevent brute-force
+  // Track PIN failures and YouTube lookup frequency per IP
   const pinFailures = new Map();
+  const ytLookupHistory = new Map();
   let tvSocketIds = new Set();
   let lastScheduleEval = computeScheduleState(
     new Date(),
@@ -99,12 +102,37 @@ export function createKaraokeServer(options = {}) {
 
   function recordPinFailure(ip) {
     const now = Date.now();
+    if (pinFailures.size > 200) {
+      for (const [key, val] of pinFailures) {
+        if (now - val.firstAt > PIN_WINDOW_MS) pinFailures.delete(key);
+      }
+    }
     const rec = pinFailures.get(ip);
     if (!rec || now - rec.firstAt > PIN_WINDOW_MS) {
       pinFailures.set(ip, { count: 1, firstAt: now });
     } else {
       rec.count += 1;
     }
+  }
+
+  function checkYtRateLimit(ip) {
+    const now = Date.now();
+    const cutoff = now - ytRateWindowMs;
+    if (ytLookupHistory.size > 200) {
+      for (const [key, timestamps] of ytLookupHistory) {
+        const recent = timestamps.filter((t) => t > cutoff);
+        if (recent.length === 0) ytLookupHistory.delete(key);
+        else ytLookupHistory.set(key, recent);
+      }
+    }
+    const list = (ytLookupHistory.get(ip) || []).filter((t) => t > cutoff);
+    if (list.length >= ytRateLimitMax) {
+      ytLookupHistory.set(ip, list);
+      return false;
+    }
+    list.push(now);
+    ytLookupHistory.set(ip, list);
+    return true;
   }
 
   function clearPinFailures(ip) {
@@ -396,6 +424,9 @@ export function createKaraokeServer(options = {}) {
     try {
       const q = sanitizeText(String(req.query.q || ''), 120);
       if (!q) return res.json({ results: [] });
+      if (!checkYtRateLimit(getClientIp(req))) {
+        return res.status(429).json({ error: 'ค้นหาเร็วเกินไป กรุณารอสักครู่แล้วลองใหม่' });
+      }
       const karaokeOnly = req.query.karaoke === '1' || req.query.karaoke === 'true';
       const results = await searchYouTube(q, { karaokeOnly, limit: 12 });
       res.json({ results });
@@ -406,6 +437,9 @@ export function createKaraokeServer(options = {}) {
 
   app.post('/api/resolve-url', async (req, res) => {
     try {
+      if (!checkYtRateLimit(getClientIp(req))) {
+        return res.status(429).json({ error: 'ตรวจสอบลิงก์เร็วเกินไป กรุณารอสักครู่แล้วลองใหม่' });
+      }
       const url = sanitizeText(req.body?.url, 400);
       const video = await resolveYouTubeVideo(url);
       res.json({ video });
@@ -416,6 +450,9 @@ export function createKaraokeServer(options = {}) {
 
   app.post('/api/resolve-playlist', async (req, res) => {
     try {
+      if (!checkYtRateLimit(getClientIp(req))) {
+        return res.status(429).json({ error: 'โหลดเพลย์ลิสต์เร็วเกินไป กรุณารอสักครู่แล้วลองใหม่' });
+      }
       const url = sanitizeText(req.body?.url, 500);
       const limit = Math.min(25, Math.max(1, Number(req.body?.limit) || 25));
       const playlist = await resolveYouTubePlaylist(url, { limit });
@@ -646,6 +683,11 @@ export function createKaraokeServer(options = {}) {
       }
 
       const now = Date.now();
+      if (reactionCooldownMap.size > 200) {
+        for (const [k, ts] of reactionCooldownMap) {
+          if (now - ts > 60000) reactionCooldownMap.delete(k);
+        }
+      }
       if (partyCfg.reactionCooldownEnabled !== false) {
         const senderKey = sanitizeText(payload.clientId, 40) || ip;
         const lastAt = reactionCooldownMap.get(senderKey) || 0;
@@ -727,6 +769,11 @@ export function createKaraokeServer(options = {}) {
       }
 
       const now = Date.now();
+      if (reactionCooldownMap.size > 200) {
+        for (const [k, ts] of reactionCooldownMap) {
+          if (now - ts > 60000) reactionCooldownMap.delete(k);
+        }
+      }
       if (partyCfg.reactionCooldownEnabled !== false) {
         const senderKey = sanitizeText(payload.clientId, 40) || ip;
         const lastAt = reactionCooldownMap.get(senderKey) || 0;
@@ -1035,7 +1082,12 @@ export function createKaraokeServer(options = {}) {
         case 'play':
           if (lastScheduleEval.effectiveMode === 'youtube_live') {
             store.state.playerState.isPlaying = true;
-          } else if (!store.state.nowPlaying && getQueueList().length > 0) {
+          } else if (
+            !store.state.nowPlaying &&
+            (getQueueList().length > 0 ||
+              (store.state.settings.party?.autoDjEnabled === true &&
+                (store.state.history || []).length > 0))
+          ) {
             promoteNextSong(true, getActiveQueueKey());
           } else {
             store.state.playerState.isPlaying = true;
@@ -1374,6 +1426,7 @@ export function createKaraokeServer(options = {}) {
         s.theme = payload.theme;
       }
       if (payload.party && typeof payload.party === 'object') {
+        const prevAutoDj = Boolean(s.party?.autoDjEnabled);
         s.party = {
           ...(s.party || {
             reactionsEnabled: true,
@@ -1396,6 +1449,16 @@ export function createKaraokeServer(options = {}) {
             ? { autoDjEnabled: payload.party.autoDjEnabled }
             : {}),
         };
+        if (
+          !prevAutoDj &&
+          s.party.autoDjEnabled === true &&
+          lastScheduleEval.effectiveMode === 'karaoke' &&
+          !store.state.nowPlaying &&
+          getQueueList(getActiveQueueKey()).length === 0 &&
+          (store.state.history || []).length > 0
+        ) {
+          promoteNextSong(true, getActiveQueueKey());
+        }
       }
       if (typeof payload.lobbyBg === 'string') {
         const bg = sanitizeText(payload.lobbyBg, 200);
@@ -1495,6 +1558,7 @@ export function createKaraokeServer(options = {}) {
         prev.effectiveMode === 'karaoke' &&
         prev.activeSlot?.transitionMode === 'finish_song' &&
         store.state.nowPlaying !== null &&
+        !store.state.nowPlaying.isAutoDj &&
         store.state.playerState.tvConnected &&
         (next.effectiveMode !== 'karaoke' || nextSlotId !== prevSlotId);
 

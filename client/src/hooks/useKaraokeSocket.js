@@ -148,6 +148,10 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     });
 
     return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
       socket.disconnect();
     };
   }, [isTv]);

@@ -1,6 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Dices, Plus, Sparkles, Users, X } from 'lucide-react';
 import { computePartyWrapped } from '../utils/partyStats.js';
+
+const DRAFT_KEY = 'karaoke_spin_wheel_draft';
+const DEFAULT_TITLE = 'ใครร้องเพลงต่อไป?';
+const DEFAULT_ITEMS = ['ร้องเพลงถัดไป!', 'ชนแก้ว 1 ที!', 'โชว์เต้น 10 วิ', 'รอดตัวสบาย!'];
 
 const FUN_GAME_ITEMS = [
   'ร้องเพลงถัดไป!',
@@ -11,20 +15,76 @@ const FUN_GAME_ITEMS = [
   'ร้องเพลงคู่ 2 คน',
 ];
 
-export function SpinWheelPanel({ history = [], onSpin, showToast, onAfterSpin }) {
-  const [title, setTitle] = useState('ใครร้องเพลงต่อไป?');
-  const [items, setItems] = useState(['ร้องเพลงถัดไป!', 'ชนแก้ว 1 ที!', 'โชว์เต้น 10 วิ', 'รอดตัวสบาย!']);
+function loadDraft() {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return {
+        title: typeof parsed.title === 'string' ? parsed.title : DEFAULT_TITLE,
+        items:
+          Array.isArray(parsed.items) && parsed.items.length > 0
+            ? parsed.items.slice(0, 16)
+            : DEFAULT_ITEMS,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export function SpinWheelPanel({
+  history = [],
+  queues = {},
+  nowPlaying = null,
+  onSpin,
+  showToast,
+  onAfterSpin,
+}) {
+  const [title, setTitle] = useState(() => loadDraft()?.title ?? DEFAULT_TITLE);
+  const [items, setItems] = useState(() => loadDraft()?.items ?? DEFAULT_ITEMS);
   const [newItem, setNewItem] = useState('');
   const [spinning, setSpinning] = useState(false);
 
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ title, items }));
+    } catch {
+      // ignore storage errors
+    }
+  }, [title, items]);
+
   const fillFromGuests = () => {
+    const names = new Set();
+    const pushName = (raw) => {
+      const n = typeof raw === 'string' ? raw.trim() : '';
+      if (n && n !== 'ไม่ระบุตัวตน' && n !== 'Auto-DJ') {
+        names.add(n);
+      }
+    };
+    if (nowPlaying && !nowPlaying.isAutoDj) {
+      pushName(nowPlaying.singerName);
+    }
+    for (const list of Object.values(queues || {})) {
+      if (!Array.isArray(list)) continue;
+      for (const song of list) {
+        pushName(song?.singerName);
+      }
+    }
     const { participantNames } = computePartyWrapped(history);
-    if (participantNames.length < 2) {
+    for (const n of participantNames) {
+      pushName(n);
+    }
+
+    const combined = [...names];
+    if (combined.length < 2) {
       showToast?.('ยังไม่มีรายชื่อเพื่อนที่ขอเพลงครบ 2 คน (ลองพิมพ์เพิ่มเองได้เลย)');
       return;
     }
     setTitle('ผู้โชคดีร้องเพลงถัดไป!');
-    setItems(participantNames.slice(0, 12));
+    setItems(combined.slice(0, 12));
   };
 
   const addItem = () => {

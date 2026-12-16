@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 const COLORS = ['#FDE6A6', '#F6D27E', '#F43F5E', '#FAF6EE', '#FBBF24'];
 
-export function FireworksCanvas({ active = true, intense = false }) {
+export function FireworksCanvas({ active = true, intense = false, contained = false, zIndex = 2 }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -97,9 +97,11 @@ export function FireworksCanvas({ active = true, intense = false }) {
       ref={canvasRef}
       aria-hidden="true"
       style={{
-        position: 'fixed',
+        position: contained ? 'absolute' : 'fixed',
         inset: 0,
-        zIndex: 2,
+        width: '100%',
+        height: '100%',
+        zIndex: contained ? 1 : zIndex,
         pointerEvents: 'none',
       }}
     />

@@ -17,6 +17,14 @@
   --crimson: #f43f5e;
   --mint: #34d399;
 
+  --surface-solid: #0b1024;
+  --surface-bar: rgba(10, 15, 32, 0.94);
+  --surface-card-grad: linear-gradient(155deg, #172145 0%, #0b1128 100%);
+  --input-bg: rgba(6, 9, 22, 0.85);
+  --accent-soft: rgba(246, 210, 126, 0.16);
+  --accent-glow: rgba(246, 210, 126, 0.28);
+  --lobby-grad: radial-gradient(circle at 75% 35%, rgba(246, 210, 126, 0.16), transparent 55%), linear-gradient(160deg, #060916 0%, #0e1736 100%);
+
   --text-lg: 1.125rem;
   --text-body: 0.96875rem;
   --text-sm: 0.84375rem;
@@ -46,6 +54,14 @@
 
   --crimson: #f472b6;
   --mint: #34d399;
+
+  --surface-solid: #110b29;
+  --surface-bar: rgba(14, 9, 34, 0.94);
+  --surface-card-grad: linear-gradient(155deg, #21144b 0%, #0e0922 100%);
+  --input-bg: rgba(10, 6, 26, 0.86);
+  --accent-soft: rgba(56, 232, 255, 0.16);
+  --accent-glow: rgba(56, 232, 255, 0.28);
+  --lobby-grad: radial-gradient(circle at 75% 35%, rgba(232, 121, 249, 0.18), transparent 55%), linear-gradient(160deg, #080515 0%, #170d38 100%);
 }
 
 :root[data-theme='cozy'] {
@@ -66,6 +82,14 @@
 
   --crimson: #fb7185;
   --mint: #4ade80;
+
+  --surface-solid: #201315;
+  --surface-bar: rgba(26, 15, 17, 0.94);
+  --surface-card-grad: linear-gradient(155deg, #351d20 0%, #190e10 100%);
+  --input-bg: rgba(18, 11, 12, 0.86);
+  --accent-soft: rgba(251, 146, 60, 0.16);
+  --accent-glow: rgba(251, 146, 60, 0.28);
+  --lobby-grad: radial-gradient(circle at 75% 35%, rgba(251, 146, 60, 0.16), transparent 55%), linear-gradient(160deg, #120b0c 0%, #2a1719 100%);
 }
 
 *,
@@ -132,13 +156,13 @@ a:focus-visible {
   font-size: var(--text-body);
   padding: 10px 20px;
   border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(246, 210, 126, 0.22);
+  box-shadow: 0 8px 24px var(--accent-glow);
   transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out), filter 160ms var(--ease-out);
 }
 .btn-primary:hover:not(:disabled) {
   filter: brightness(1.06);
   transform: translateY(-1px);
-  box-shadow: 0 12px 28px rgba(246, 210, 126, 0.32);
+  box-shadow: 0 12px 28px var(--accent-glow);
 }
 .btn-primary:active:not(:disabled) {
   transform: scale(0.98);
@@ -216,7 +240,7 @@ a:focus-visible {
 .field-input {
   width: 100%;
   min-height: 46px;
-  background-color: rgba(6, 9, 22, 0.85);
+  background-color: var(--input-bg);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 10px 15px;
@@ -235,7 +259,7 @@ a:focus-visible {
 /* Segmented Control */
 .segmented {
   display: inline-flex;
-  background-color: rgba(6, 9, 22, 0.72);
+  background-color: var(--input-bg);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 4px;
@@ -281,7 +305,7 @@ a:focus-visible {
   transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), color 160ms var(--ease-out);
 }
 .activity-pill.active {
-  background: linear-gradient(135deg, rgba(253, 230, 166, 0.2), rgba(246, 210, 126, 0.14));
+  background: var(--accent-soft);
   border-color: var(--champagne);
   color: var(--champagne-bright);
   font-weight: 600;
@@ -302,7 +326,7 @@ a:focus-visible {
 
 /* QR Poster Frame */
 .qr-poster-card {
-  background: linear-gradient(160deg, rgba(20, 29, 58, 0.92), rgba(10, 14, 30, 0.95));
+  background: var(--surface-card-grad);
   border: 1px solid var(--border-gold);
   border-radius: 26px;
   padding: 26px 28px;
@@ -310,7 +334,7 @@ a:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 14px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 48px rgba(246, 210, 126, 0.14);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 48px var(--accent-soft);
   backdrop-filter: blur(16px);
 }
 
@@ -331,7 +355,7 @@ a:focus-visible {
   left: 50%;
   transform: translateX(-50%);
   z-index: 95;
-  background: rgba(20, 29, 58, 0.95);
+  background: var(--surface-bar);
   border: 1px solid var(--border-gold);
   color: var(--text-ivory);
   padding: 11px 20px;
@@ -350,6 +374,22 @@ a:focus-visible {
   height: 100vh;
   overflow: hidden;
   background-color: var(--bg-midnight);
+}
+
+.tv-lobby-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) auto;
+  align-items: center;
+  gap: 48px;
+  position: relative;
+  z-index: 5;
+}
+@media (max-width: 960px) {
+  .tv-lobby-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
 }
 
 .tv-hud-top {
@@ -375,7 +415,7 @@ a:focus-visible {
   top: 80px;
   right: 24px;
   z-index: 35;
-  background: rgba(12, 18, 38, 0.95);
+  background: var(--surface-bar);
   border: 1px solid var(--border-gold);
   border-radius: 20px;
   padding: 16px;
@@ -438,7 +478,7 @@ a:focus-visible {
   font-weight: 800;
   line-height: 0.95;
   color: var(--champagne-bright);
-  text-shadow: 0 0 60px rgba(246, 210, 126, 0.55), 0 12px 32px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 0 60px var(--accent-glow), 0 12px 32px rgba(0, 0, 0, 0.7);
   animation: pulseDigit 260ms var(--ease-out);
 }
 
@@ -450,7 +490,7 @@ a:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(12, 18, 38, 0.88);
+  background: var(--surface-bar);
   border: 1px solid var(--border-subtle);
   padding: 6px;
   border-radius: 16px;
@@ -478,7 +518,7 @@ a:focus-visible {
   bottom: 0;
   width: min(490px, 100vw);
   z-index: 60;
-  background: #0b1024;
+  background: var(--surface-solid);
   border-left: 1px solid var(--border-gold);
   display: flex;
   flex-direction: column;
@@ -503,7 +543,7 @@ a:focus-visible {
   margin: 0 auto;
   min-height: 100dvh;
   padding: 14px 16px 150px;
-  background: radial-gradient(circle at 80% 0%, rgba(246, 210, 126, 0.08), transparent 45%), var(--bg-midnight);
+  background: radial-gradient(circle at 80% 0%, var(--accent-soft), transparent 45%), var(--bg-midnight);
 }
 
 .remote-miniplayer {
@@ -521,7 +561,7 @@ a:focus-visible {
   pointer-events: auto;
   width: 100%;
   max-width: 520px;
-  background: rgba(16, 24, 48, 0.96);
+  background: var(--surface-bar);
   border: 1px solid var(--border-gold);
   border-radius: 16px;
   padding: 8px 12px;
@@ -531,6 +571,16 @@ a:focus-visible {
   backdrop-filter: blur(14px);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
 }
+@media (max-width: 390px) {
+  .remote-miniplayer-inner {
+    padding: 7px 9px;
+    gap: 8px;
+  }
+  .remote-miniplayer-inner img {
+    width: 38px;
+    height: 28px;
+  }
+}
 
 .remote-tabbar {
   position: fixed;
@@ -538,7 +588,7 @@ a:focus-visible {
   left: 0;
   right: 0;
   z-index: 40;
-  background: rgba(10, 15, 32, 0.96);
+  background: var(--surface-bar);
   border-top: 1px solid var(--border-subtle);
   backdrop-filter: blur(14px);
   display: flex;
@@ -610,9 +660,9 @@ a:focus-visible {
   gap: 14px;
   padding: 28px 32px;
   border-radius: 28px;
-  background: linear-gradient(155deg, #172145 0%, #0b1128 100%);
+  background: var(--surface-card-grad);
   border: 2px solid var(--champagne);
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8), 0 0 60px rgba(246, 210, 126, 0.28);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8), 0 0 60px var(--accent-glow);
   animation: centerCardPop 300ms var(--ease-out);
 }
 
@@ -620,8 +670,8 @@ a:focus-visible {
   margin-top: 4px;
   padding: 10px 18px;
   border-radius: 16px;
-  background: rgba(246, 210, 126, 0.14);
-  border: 1px solid rgba(246, 210, 126, 0.45);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-gold);
   color: var(--text-ivory);
   font-size: 1.08rem;
   font-weight: 500;
@@ -652,7 +702,7 @@ a:focus-visible {
   max-height: 88dvh;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(160deg, rgba(20, 29, 58, 0.98), rgba(10, 15, 34, 0.98));
+  background: var(--surface-card-grad);
   border: 1.5px solid var(--border-gold);
   border-radius: 24px;
   overflow: hidden;
@@ -678,7 +728,7 @@ a:focus-visible {
   display: flex;
   gap: 10px;
   flex-shrink: 0;
-  background: rgba(10, 15, 34, 0.96);
+  background: var(--surface-solid);
 }
 
 /* First-Visit Name Welcome Pop-up (Mobile) */
@@ -695,7 +745,7 @@ a:focus-visible {
 .welcome-modal-card {
   width: 100%;
   max-width: 400px;
-  background: linear-gradient(160deg, rgba(20, 29, 58, 0.98), rgba(10, 15, 34, 0.98));
+  background: var(--surface-card-grad);
   border: 1.5px solid var(--border-gold);
   border-radius: 24px;
   padding: 24px 20px;
@@ -770,7 +820,7 @@ a:focus-visible {
   gap: 8px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(10, 14, 30, 0.82);
+  background: var(--surface-bar);
   border: 1px solid var(--border-gold);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(8px);
@@ -822,7 +872,7 @@ a:focus-visible {
 
 .polaroid-tv-card {
   position: fixed;
-  right: 26px;
+  left: 26px;
   bottom: 84px;
   width: min(290px, 28vw);
   z-index: 56;

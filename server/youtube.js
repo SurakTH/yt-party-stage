@@ -3,6 +3,73 @@ import ytSearch from 'yt-search';
 export const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 export const PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
 
+const SEARCH_TTL_MS = 5 * 60 * 1000;
+const EMPTY_SEARCH_TTL_MS = 30 * 1000;
+const VIDEO_TTL_MS = 15 * 60 * 1000;
+const PLAYLIST_TTL_MS = 10 * 60 * 1000;
+
+function createTtlCache(maxEntries = 250) {
+  const map = new Map();
+  return {
+    get(key) {
+      const entry = map.get(key);
+      if (!entry) return undefined;
+      if (Date.now() > entry.expiresAt) {
+        map.delete(key);
+        return undefined;
+      }
+      return entry.value;
+    },
+    set(key, value, ttlMs) {
+      if (map.has(key)) map.delete(key);
+      while (map.size >= maxEntries) {
+        const oldestKey = map.keys().next().value;
+        if (oldestKey === undefined) break;
+        map.delete(oldestKey);
+      }
+      map.set(key, { value, expiresAt: Date.now() + ttlMs });
+    },
+    clear() {
+      map.clear();
+    },
+  };
+}
+
+const ytResultCache = createTtlCache(250);
+const ytInFlight = new Map();
+
+/**
+ * Clears in-memory YouTube lookup caches (useful for automated tests).
+ */
+export function clearYouTubeCaches() {
+  ytResultCache.clear();
+  ytInFlight.clear();
+}
+
+async function runCachedLookup(cacheKey, ttlMs, fetcher, getTtl) {
+  const cached = ytResultCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const existing = ytInFlight.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = Promise.resolve()
+    .then(fetcher)
+    .then((result) => {
+      const effectiveTtl = typeof getTtl === 'function' ? getTtl(result) : ttlMs;
+      if (effectiveTtl > 0) {
+        ytResultCache.set(cacheKey, result, effectiveTtl);
+      }
+      return result;
+    })
+    .finally(() => {
+      ytInFlight.delete(cacheKey);
+    });
+
+  ytInFlight.set(cacheKey, promise);
+  return promise;
+}
+
 /**
  * Extracts a YouTube Playlist ID (?list=...) from a URL, ignoring dynamic RD radio mixes.
  */
@@ -117,27 +184,36 @@ export async function searchYouTube(rawQuery, { karaokeOnly = false, limit = 12 
     effectiveQuery = `${query} คาราโอเกะ`;
   }
 
-  const res = await ytSearch(effectiveQuery);
-  const videos = Array.isArray(res?.videos) ? res.videos : [];
+  const cacheKey = `search:${effectiveQuery.toLowerCase()}:${limit}`;
+  return runCachedLookup(
+    cacheKey,
+    SEARCH_TTL_MS,
+    async () => {
+      const res = await ytSearch(effectiveQuery);
+      const videos = Array.isArray(res?.videos) ? res.videos : [];
 
-  return videos
-    .filter((v) => v && YOUTUBE_ID_RE.test(v.videoId || ''))
-    .slice(0, limit)
-    .map((v) => ({
-      videoId: v.videoId,
-      title: v.title || 'Untitled Video',
-      channel: v.author?.name || 'YouTube',
-      durationText: v.timestamp || '',
-      durationSeconds: Number(v.seconds) || 0,
-      thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
-      isLive: Boolean(v.seconds === 0 && /live|สด/i.test(`${v.title} ${v.ago || ''}`)),
-      url: `https://www.youtube.com/watch?v=${v.videoId}`,
-    }));
+      return videos
+        .filter((v) => v && YOUTUBE_ID_RE.test(v.videoId || ''))
+        .slice(0, limit)
+        .map((v) => ({
+          videoId: v.videoId,
+          title: v.title || 'Untitled Video',
+          channel: v.author?.name || 'YouTube',
+          durationText: v.timestamp || '',
+          durationSeconds: Number(v.seconds) || 0,
+          thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+          isLive: Boolean(v.seconds === 0 && /live|สด/i.test(`${v.title} ${v.ago || ''}`)),
+          url: `https://www.youtube.com/watch?v=${v.videoId}`,
+        }));
+    },
+    (list) => (Array.isArray(list) && list.length > 0 ? SEARCH_TTL_MS : EMPTY_SEARCH_TTL_MS)
+  );
 }
 
 /**
  * Resolves metadata for a YouTube video or livestream URL/ID.
- * Falls back to YouTube's public oEmbed endpoint for live/unindexed streams.
+ * Prefers YouTube's official oEmbed endpoint first to avoid unnecessary HTML scraping,
+ * then falls back to yt-search and finally a minimal safe object.
  */
 export async function resolveYouTubeVideo(urlOrId) {
   const videoId = parseYouTubeId(urlOrId);
@@ -147,56 +223,59 @@ export async function resolveYouTubeVideo(urlOrId) {
     throw err;
   }
 
-  try {
-    const meta = await ytSearch({ videoId });
-    if (meta && meta.videoId) {
-      return {
-        videoId,
-        title: meta.title || `YouTube (${videoId})`,
-        channel: meta.author?.name || 'YouTube',
-        durationText: meta.timestamp || (meta.seconds === 0 ? 'LIVE' : ''),
-        durationSeconds: Number(meta.seconds) || 0,
-        thumbnail: meta.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-        isLive: Number(meta.seconds) === 0,
-        url: `https://www.youtube.com/watch?v=${videoId}`,
-      };
+  const cacheKey = `video:${videoId}`;
+  return runCachedLookup(cacheKey, VIDEO_TTL_MS, async () => {
+    try {
+      const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+        `https://www.youtube.com/watch?v=${videoId}`
+      )}&format=json`;
+      const resp = await fetch(oembedUrl, { signal: AbortSignal.timeout(4000) });
+      if (resp.ok) {
+        const data = await resp.json();
+        return {
+          videoId,
+          title: data.title || `YouTube (${videoId})`,
+          channel: data.author_name || 'YouTube',
+          durationText: '',
+          durationSeconds: 0,
+          thumbnail: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          isLive: false,
+          url: `https://www.youtube.com/watch?v=${videoId}`,
+        };
+      }
+    } catch {
+      // Fall through to yt-search
     }
-  } catch {
-    // Fall through to oEmbed
-  }
 
-  try {
-    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
-      `https://www.youtube.com/watch?v=${videoId}`
-    )}&format=json`;
-    const resp = await fetch(oembedUrl, { signal: AbortSignal.timeout(5000) });
-    if (resp.ok) {
-      const data = await resp.json();
-      return {
-        videoId,
-        title: data.title || `YouTube (${videoId})`,
-        channel: data.author_name || 'YouTube',
-        durationText: '',
-        durationSeconds: 0,
-        thumbnail: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-        isLive: false,
-        url: `https://www.youtube.com/watch?v=${videoId}`,
-      };
+    try {
+      const meta = await ytSearch({ videoId });
+      if (meta && meta.videoId) {
+        return {
+          videoId,
+          title: meta.title || `YouTube (${videoId})`,
+          channel: meta.author?.name || 'YouTube',
+          durationText: meta.timestamp || (meta.seconds === 0 ? 'LIVE' : ''),
+          durationSeconds: Number(meta.seconds) || 0,
+          thumbnail: meta.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          isLive: Number(meta.seconds) === 0,
+          url: `https://www.youtube.com/watch?v=${videoId}`,
+        };
+      }
+    } catch {
+      // Fall through to minimal safe object
     }
-  } catch {
-    // Fall through to minimal safe object
-  }
 
-  return {
-    videoId,
-    title: `YouTube (${videoId})`,
-    channel: 'YouTube',
-    durationText: '',
-    durationSeconds: 0,
-    thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-    isLive: false,
-    url: `https://www.youtube.com/watch?v=${videoId}`,
-  };
+    return {
+      videoId,
+      title: `YouTube (${videoId})`,
+      channel: 'YouTube',
+      durationText: '',
+      durationSeconds: 0,
+      thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      isLive: false,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+    };
+  });
 }
 
 /**
@@ -211,37 +290,40 @@ export async function resolveYouTubePlaylist(urlOrId, { limit = 25 } = {}) {
   }
 
   const cap = Math.min(25, Math.max(1, Number(limit) || 25));
-  const res = await ytSearch({ listId });
-  const rawVideos = Array.isArray(res?.videos) ? res.videos : [];
+  const cacheKey = `playlist:${listId}:${cap}`;
+  return runCachedLookup(cacheKey, PLAYLIST_TTL_MS, async () => {
+    const res = await ytSearch({ listId });
+    const rawVideos = Array.isArray(res?.videos) ? res.videos : [];
 
-  const seen = new Set();
-  const videos = [];
-  for (const v of rawVideos) {
-    if (!v || !YOUTUBE_ID_RE.test(v.videoId || '') || seen.has(v.videoId)) continue;
-    seen.add(v.videoId);
-    videos.push({
-      videoId: v.videoId,
-      title: v.title || `YouTube (${v.videoId})`,
-      channel: v.author?.name || res?.author?.name || 'YouTube',
-      durationText: v.duration?.timestamp || v.timestamp || '',
-      durationSeconds: Number(v.duration?.seconds || v.seconds) || 0,
-      thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
-      url: `https://www.youtube.com/watch?v=${v.videoId}`,
-    });
-    if (videos.length >= cap) break;
-  }
+    const seen = new Set();
+    const videos = [];
+    for (const v of rawVideos) {
+      if (!v || !YOUTUBE_ID_RE.test(v.videoId || '') || seen.has(v.videoId)) continue;
+      seen.add(v.videoId);
+      videos.push({
+        videoId: v.videoId,
+        title: v.title || `YouTube (${v.videoId})`,
+        channel: v.author?.name || res?.author?.name || 'YouTube',
+        durationText: v.duration?.timestamp || v.timestamp || '',
+        durationSeconds: Number(v.duration?.seconds || v.seconds) || 0,
+        thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+        url: `https://www.youtube.com/watch?v=${v.videoId}`,
+      });
+      if (videos.length >= cap) break;
+    }
 
-  if (videos.length === 0) {
-    const err = new Error('ไม่พบวิดีโอในเพลย์ลิสต์นี้ (อาจเป็นเพลย์ลิสต์ส่วนตัว)');
-    err.statusCode = 404;
-    throw err;
-  }
+    if (videos.length === 0) {
+      const err = new Error('ไม่พบวิดีโอในเพลย์ลิสต์นี้ (อาจเป็นเพลย์ลิสต์ส่วนตัว)');
+      err.statusCode = 404;
+      throw err;
+    }
 
-  return {
-    listId,
-    title: res?.title || 'YouTube Playlist',
-    author: res?.author?.name || 'YouTube',
-    totalCount: rawVideos.length,
-    videos,
-  };
+    return {
+      listId,
+      title: res?.title || 'YouTube Playlist',
+      author: res?.author?.name || 'YouTube',
+      totalCount: rawVideos.length,
+      videos,
+    };
+  });
 }

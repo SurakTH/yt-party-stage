@@ -389,7 +389,7 @@ export function SchedulePanel({
                 gap: 10,
                 padding: '10px 12px',
                 borderRadius: 12,
-                background: 'rgba(6, 9, 22, 0.55)',
+                background: 'var(--input-bg)',
                 border: '1px solid var(--border-subtle)',
                 marginBottom: 14,
               }}
@@ -603,8 +603,8 @@ export function SchedulePanel({
                     padding: 12,
                     borderRadius: 14,
                     background: isCurrent
-                      ? 'rgba(246, 210, 126, 0.12)'
-                      : 'rgba(6, 9, 22, 0.55)',
+                      ? 'var(--accent-soft)'
+                      : 'var(--input-bg)',
                     border: isCurrent
                       ? '1px solid var(--champagne)'
                       : '1px solid var(--border-subtle)',
@@ -616,7 +616,7 @@ export function SchedulePanel({
                     flexWrap: 'wrap',
                   }}
                 >
-                  <div style={{ minWidth: 0 }}>
+                  <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span
                         className="tabular font-display"

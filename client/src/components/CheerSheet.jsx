@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Camera, Flame, Sparkles, Volume2, X } from 'lucide-react';
 import { resizePhotoToDataUrl } from '../utils/partyStats.js';
 
@@ -20,8 +20,27 @@ export function CheerSheet({
 }) {
   const [caption, setCaption] = useState('');
   const [sendingPhoto, setSendingPhoto] = useState(false);
+  const [sentKey, setSentKey] = useState('');
+  const flashTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
 
   if (!open) return null;
+
+  const triggerReaction = async (key, payload) => {
+    const res = await onReact?.(payload);
+    if (res?.ok !== false) {
+      setSentKey(key);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = setTimeout(() => {
+        setSentKey((curr) => (curr === key ? '' : curr));
+      }, 650);
+    }
+  };
 
   const reactionsOn = partySettings?.reactionsEnabled !== false;
   const soundboardOn = partySettings?.soundboardEnabled !== false;
@@ -100,17 +119,21 @@ export function CheerSheet({
                 ส่งอีโมจิลอยขึ้นจอทีวี
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
-                {EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    className="btn-secondary"
-                    style={{ fontSize: '1.5rem', minHeight: 50, padding: 0 }}
-                    onClick={() => onReact?.({ emoji: em })}
-                  >
-                    {em}
-                  </button>
-                ))}
+                {EMOJIS.map((em) => {
+                  const key = `emoji:${em}`;
+                  const active = sentKey === key;
+                  return (
+                    <button
+                      key={em}
+                      type="button"
+                      className={active ? 'btn-primary' : 'btn-secondary'}
+                      style={{ fontSize: '1.5rem', minHeight: 50, padding: 0 }}
+                      onClick={() => triggerReaction(key, { emoji: em })}
+                    >
+                      {em}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -131,17 +154,21 @@ export function CheerSheet({
                 กดเสียงเอฟเฟกต์ออกลำโพงทีวี
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                {SFX_ITEMS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="btn-secondary"
-                    style={{ minHeight: 42, fontSize: 'var(--text-sm)' }}
-                    onClick={() => onReact?.({ sfx: item.id })}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+                {SFX_ITEMS.map((item) => {
+                  const key = `sfx:${item.id}`;
+                  const active = sentKey === key;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={active ? 'btn-primary' : 'btn-secondary'}
+                      style={{ minHeight: 42, fontSize: 'var(--text-sm)' }}
+                      onClick={() => triggerReaction(key, { sfx: item.id })}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -172,7 +199,14 @@ export function CheerSheet({
                 />
                 <label
                   className="btn-primary"
-                  style={{ minHeight: 40, padding: '6px 14px', flexShrink: 0, fontSize: 'var(--text-sm)' }}
+                  style={{
+                    minHeight: 40,
+                    padding: '6px 14px',
+                    flexShrink: 0,
+                    fontSize: 'var(--text-sm)',
+                    opacity: sendingPhoto ? 0.55 : 1,
+                    pointerEvents: sendingPhoto ? 'none' : 'auto',
+                  }}
                 >
                   <Camera size={16} />
                   {sendingPhoto ? 'กำลังส่ง...' : 'ส่งรูป'}
