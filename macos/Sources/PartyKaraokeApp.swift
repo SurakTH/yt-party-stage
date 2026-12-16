@@ -15,6 +15,7 @@ struct PartyKaraokeApp {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let manager = ServerManager()
+    private let uiState = ContentUIState()
     private var mainWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var cancellables: Set<AnyCancellable> = []
@@ -49,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Window & Menu Bar Setup
 
     private func setupMainWindow() {
-        let contentView = ContentView(manager: manager)
+        let contentView = ContentView(manager: manager, ui: uiState)
         let hostingController = NSHostingController(rootView: contentView)
         let window = NSWindow(contentViewController: hostingController)
         window.title = "Party Karaoke"
@@ -154,6 +155,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenu.addItem(NSMenuItem(title: "เปิดหน้าต่างควบคุม", action: #selector(showMainWindow), keyEquivalent: "0"))
+        let settingsMenuItem = NSMenuItem(title: "ตั้งค่า...", action: #selector(openSettingsAction), keyEquivalent: ",")
+        settingsMenuItem.target = self
+        appMenu.addItem(settingsMenuItem)
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "ซ่อน Party Karaoke", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(.separator())
@@ -174,6 +178,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     // MARK: - Actions
+
+    @objc private func openSettingsAction() {
+        showMainWindow()
+        if uiState.activeSettings == nil {
+            uiState.activeSettings = SettingsUIState(config: manager.config)
+        }
+    }
 
     @objc private func toggleServerAction() {
         if manager.phase.isRunning {

@@ -64,11 +64,14 @@ jobs:
           node -e '
             const fs = require("fs");
             const ver = process.env.VERSION;
-            const md = fs.readFileSync("CHANGELOG.md", "utf8");
-            const escaped = ver.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            const re = new RegExp(`^## \\[${escaped}\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|\\Z)`, "m");
-            const m = md.match(re);
-            const body = (m && m[1].trim()) ? m[1].trim() : `Release v${ver}`;
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+            const startIdx = lines.findIndex((l) => l.startsWith(`## [${ver}]`));
+            let body = `Release v${ver}`;
+            if (startIdx !== -1) {
+              const endIdx = lines.findIndex((l, i) => i > startIdx && l.startsWith("## ["));
+              const slice = lines.slice(startIdx + 1, endIdx === -1 ? lines.length : endIdx).join("\n").trim();
+              if (slice) body = slice;
+            }
             const macNote = [
               "",
               "---",

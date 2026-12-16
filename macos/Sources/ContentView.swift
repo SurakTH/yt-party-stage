@@ -3,14 +3,14 @@ import SwiftUI
 
 @MainActor
 final class ContentUIState: ObservableObject {
-    @Published var showSettings = false
+    @Published var activeSettings: SettingsUIState? = nil
     @Published var showLogs = false
     @Published var copiedLogs = false
 }
 
 struct ContentView: View {
     @ObservedObject var manager: ServerManager
-    @ObservedObject private var ui = ContentUIState()
+    @ObservedObject var ui: ContentUIState
 
     var body: some View {
         VStack(spacing: 14) {
@@ -28,8 +28,8 @@ struct ContentView: View {
         }
         .padding(18)
         .frame(minWidth: 470, maxWidth: 580)
-        .sheet(isPresented: $ui.showSettings) {
-            SettingsView(manager: manager, onClose: { ui.showSettings = false })
+        .sheet(item: $ui.activeSettings) { settingsUI in
+            SettingsView(manager: manager, ui: settingsUI, onClose: { ui.activeSettings = nil })
         }
     }
 
@@ -68,7 +68,7 @@ struct ContentView: View {
             Spacer()
 
             Button {
-                ui.showSettings = true
+                ui.activeSettings = SettingsUIState(config: manager.config)
             } label: {
                 Label("ตั้งค่า", systemImage: "gearshape.fill")
             }

@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class SettingsUIState: ObservableObject {
+final class SettingsUIState: ObservableObject, Identifiable {
+    let id = UUID()
     @Published var draft: ControllerConfig
     @Published var portText: String
     @Published var revealApiKey = false
@@ -16,14 +17,8 @@ final class SettingsUIState: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject var manager: ServerManager
+    @ObservedObject var ui: SettingsUIState
     let onClose: () -> Void
-    @ObservedObject private var ui: SettingsUIState
-
-    init(manager: ServerManager, onClose: @escaping () -> Void) {
-        self.manager = manager
-        self.onClose = onClose
-        self.ui = SettingsUIState(config: manager.config)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
