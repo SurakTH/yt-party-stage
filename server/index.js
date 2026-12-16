@@ -31,6 +31,19 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const DEFAULT_DATA_PATH = path.join(ROOT_DIR, 'data', 'state.json');
 const CLIENT_DIST_DIR = path.join(ROOT_DIR, 'client', 'dist');
 
+function readAppVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+    return typeof pkg?.version === 'string' && pkg.version.trim()
+      ? pkg.version.trim()
+      : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+const APP_VERSION = readAppVersion();
+
 const VALID_MODES = new Set(['karaoke', 'youtube_live', 'custom_screen']);
 const VALID_TRANSITIONS = new Set(['hard_cut', 'finish_song']);
 const VALID_COUNTDOWN_MODES = new Set(['clock', 'target', 'slot_end']);
@@ -58,7 +71,12 @@ function isLoopbackIp(ip) {
 
 export function createKaraokeServer(options = {}) {
   const port = Number(options.port ?? process.env.PORT ?? 3456);
-  const dataFilePath = options.dataFilePath || DEFAULT_DATA_PATH;
+  const envDataPath =
+    process.env.DATA_FILE_PATH ||
+    (process.env.KARAOKE_DATA_DIR
+      ? path.join(process.env.KARAOKE_DATA_DIR, 'state.json')
+      : '');
+  const dataFilePath = options.dataFilePath || envDataPath || DEFAULT_DATA_PATH;
   const startTicker = options.startTicker !== false;
   const trustLocalhost = options.trustLocalhost !== false;
   const ytRateLimitMax = Math.max(1, Number(options.ytRateLimitMax ?? 25));
@@ -433,6 +451,34 @@ export function createKaraokeServer(options = {}) {
   // REST API
   app.get('/api/state', (_req, res) => {
     res.json(buildPublicState());
+  });
+
+  // Stable contract for desktop/external controllers (schemaVersion: 1)
+  app.get('/api/controller/status', (_req, res) => {
+    const actualPort = getActualPort();
+    const urls = getNetworkUrls();
+    const activeQueueKey = getActiveQueueKey();
+    const activeQueue = store.state.queues?.[activeQueueKey] || [];
+    res.json({
+      ok: true,
+      schemaVersion: 1,
+      appVersion: APP_VERSION,
+      port: actualPort,
+      urls: {
+        tv: `http://localhost:${actualPort}/tv`,
+        remote: `http://localhost:${actualPort}/`,
+        lan: urls.lanUrl,
+        tailscale: urls.tailscaleUrl,
+        active: urls.activeUrl,
+      },
+      summary: {
+        tvConnected: Boolean(store.state.playerState?.tvConnected),
+        queueCount: activeQueue.length,
+        nowPlayingTitle: store.state.nowPlaying?.title || null,
+        activeSlotTitle: lastScheduleEval?.activeSlot?.title || null,
+        effectiveMode: lastScheduleEval?.effectiveMode || 'karaoke',
+      },
+    });
   });
 
   app.get('/api/search', async (req, res) => {
@@ -1710,10 +1756,18 @@ export function createKaraokeServer(options = {}) {
     store,
     runSchedulerTick,
     start() {
-      return new Promise((resolve) => {
-        server.listen(port, '0.0.0.0', () => {
+      return new Promise((resolve, reject) => {
+        const onError = (err) => {
+          server.off('listening', onListening);
+          reject(err);
+        };
+        const onListening = () => {
+          server.off('error', onError);
           resolve({ port: getActualPort(), urls: getNetworkUrls() });
-        });
+        };
+        server.once('error', onError);
+        server.once('listening', onListening);
+        server.listen(port, '0.0.0.0');
       });
     },
     async close() {
@@ -1729,19 +1783,31 @@ export function createKaraokeServer(options = {}) {
 // Start server only when executed directly
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const instance = createKaraokeServer();
-  instance.start().then(({ port, urls }) => {
-    console.log('');
-    console.log('====================================================');
-    console.log('  Party Karaoke & Auto-Schedule TV พร้อมใช้งานแล้ว!');
-    console.log('====================================================');
-    console.log(`  จอทีวี (TV):        http://localhost:${port}/tv`);
-    console.log(`  มือถือ Wi-Fi (LAN):  ${urls.lanUrl}`);
-    if (urls.tailscaleUrl) {
-      console.log(`  มือถือ Tailscale:    ${urls.tailscaleUrl}`);
-    }
-    console.log('====================================================');
-    console.log('');
-  });
+  instance
+    .start()
+    .then(({ port, urls }) => {
+      console.log('');
+      console.log('====================================================');
+      console.log('  Party Karaoke & Auto-Schedule TV พร้อมใช้งานแล้ว!');
+      console.log('====================================================');
+      console.log(`  จอทีวี (TV):        http://localhost:${port}/tv`);
+      console.log(`  มือถือ Wi-Fi (LAN):  ${urls.lanUrl}`);
+      if (urls.tailscaleUrl) {
+        console.log(`  มือถือ Tailscale:    ${urls.tailscaleUrl}`);
+      }
+      console.log('====================================================');
+      console.log('');
+    })
+    .catch((err) => {
+      if (err?.code === 'EADDRINUSE') {
+        console.error(
+          `[ERROR] EADDRINUSE: พอร์ต ${process.env.PORT || 3456} ถูกใช้งานอยู่แล้ว`
+        );
+      } else {
+        console.error('[ERROR] ไม่สามารถเริ่มเซิร์ฟเวอร์ได้:', err?.message || err);
+      }
+      process.exit(1);
+    });
 
   const shutdown = async () => {
     await instance.close();
