@@ -221,10 +221,23 @@ struct ControllerStatusSnapshot: Equatable {
     }
 }
 
+struct LogEntry: Identifiable, Equatable {
+    let id: Int
+    let text: String
+}
+
 enum QRCodeHelper {
     private static let context = CIContext()
+    private static var cachedKey: String?
+    private static var cachedSize: CGFloat = 0
+    private static var cachedImage: NSImage?
 
+    @MainActor
     static func generate(from string: String, size: CGFloat = 240) -> NSImage? {
+        if cachedKey == string, cachedSize == size, let cachedImage {
+            return cachedImage
+        }
+
         guard let data = string.data(using: .utf8),
               let filter = CIFilter(name: "CIQRCodeGenerator") else {
             return nil
@@ -241,6 +254,10 @@ enum QRCodeHelper {
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else {
             return nil
         }
-        return NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
+        let image = NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
+        cachedKey = string
+        cachedSize = size
+        cachedImage = image
+        return image
     }
 }

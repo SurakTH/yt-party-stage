@@ -3,12 +3,30 @@ import Combine
 import Foundation
 import IOKit.pwr_mgt
 
+private final class ProcessRunState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sawAddressInUse = false
+
+    func markAddressInUse() {
+        lock.lock()
+        sawAddressInUse = true
+        lock.unlock()
+    }
+
+    func didSeeAddressInUse() -> Bool {
+        lock.lock()
+        let val = sawAddressInUse
+        lock.unlock()
+        return val
+    }
+}
+
 @MainActor
 final class ServerManager: ObservableObject {
     @Published var phase: ServerPhase = .stopped
     @Published var config: ControllerConfig
     @Published var status: ControllerStatusSnapshot?
-    @Published var logs: [String] = []
+    @Published var logs: [LogEntry] = []
     @Published var isSleepPrevented: Bool = false
     @Published var activeEngineVersion: String = "0.0.0"
     @Published var isUsingCustomEngine: Bool = false
@@ -27,6 +45,8 @@ final class ServerManager: ObservableObject {
     private var sleepAssertionID: IOPMAssertionID = 0
     private var hasSleepAssertion: Bool = false
     private var activeManifest: EngineManifest = .default
+    private var preservingFailureOnStop: Bool = false
+    private var nextLogID: Int = 1
 
     private let maxLogLines = 300
 
@@ -145,6 +165,7 @@ final class ServerManager: ObservableObject {
         }
 
         phase = .starting
+        preservingFailureOnStop = false
         status = nil
         appendLog("[Controller] กำลังเริ่ม Engine v\(activeManifest.appVersion) บนพอร์ต \(config.port)...")
 
@@ -154,15 +175,16 @@ final class ServerManager: ObservableObject {
         proc.currentDirectoryURL = engineRes.directory
 
         var env = ProcessInfo.processInfo.environment
+        env["NODE_ENV"] = "production"
+        for (k, v) in ControllerConfig.parsedEnvVars(from: config.customEnvVars) {
+            env[k] = v
+        }
+        // Always enforce controller-managed port and data directory
         env["PORT"] = String(config.port)
         env["KARAOKE_DATA_DIR"] = dataDir.path
-        env["NODE_ENV"] = "production"
         let trimmedKey = config.youtubeApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedKey.isEmpty {
             env["YOUTUBE_API_KEY"] = trimmedKey
-        }
-        for (k, v) in ControllerConfig.parsedEnvVars(from: config.customEnvVars) {
-            env[k] = v
         }
         proc.environment = env
 
@@ -170,6 +192,7 @@ final class ServerManager: ObservableObject {
         let errPipe = Pipe()
         proc.standardOutput = outPipe
         proc.standardError = errPipe
+        let runState = ProcessRunState()
 
         outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -191,6 +214,9 @@ final class ServerManager: ObservableObject {
                 return
             }
             if let text = String(data: data, encoding: .utf8) {
+                if text.contains("EADDRINUSE") {
+                    runState.markAddressInUse()
+                }
                 Task { @MainActor [weak self] in
                     self?.appendOutputChunk(text)
                 }
@@ -198,13 +224,34 @@ final class ServerManager: ObservableObject {
         }
 
         proc.terminationHandler = { [weak self] finishedProc in
+            outPipe.fileHandleForReading.readabilityHandler = nil
+            errPipe.fileHandleForReading.readabilityHandler = nil
+
+            var drainedErr = ""
+            if let rest = try? errPipe.fileHandleForReading.readToEnd(),
+               let text = String(data: rest, encoding: .utf8), !text.isEmpty {
+                drainedErr = text
+                if text.contains("EADDRINUSE") {
+                    runState.markAddressInUse()
+                }
+            }
+
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.process === finishedProc else { return }
+                if !drainedErr.isEmpty {
+                    self.appendOutputChunk(drainedErr)
+                }
                 self.cleanupPipes()
                 self.healthTask?.cancel()
                 self.pollTask?.cancel()
                 self.releaseSleepAssertion()
                 self.process = nil
+
+                if self.preservingFailureOnStop {
+                    self.preservingFailureOnStop = false
+                    self.status = nil
+                    return
+                }
 
                 let wasStopping = (self.phase == .stopping)
                 if wasStopping {
@@ -215,8 +262,8 @@ final class ServerManager: ObservableObject {
                 }
 
                 if finishedProc.terminationStatus != 0 {
-                    let recentLogs = self.logs.suffix(12).joined(separator: "\n")
-                    if recentLogs.contains("EADDRINUSE") {
+                    let recentLogs = self.logs.suffix(12).map(\.text).joined(separator: "\n")
+                    if runState.didSeeAddressInUse() || recentLogs.contains("EADDRINUSE") {
                         self.phase = .failed("พอร์ต \(self.config.port) ถูกใช้งานอยู่แล้ว — ลองเปลี่ยนพอร์ตในหน้าตั้งค่าหรือปิดเซิร์ฟเวอร์เดิมก่อน")
                     } else if case .failed = self.phase {
                         // keep existing error
@@ -243,28 +290,34 @@ final class ServerManager: ObservableObject {
         }
     }
 
-    func stopServer() {
+    func stopServer(preservingFailure: Bool = false) {
         guard let proc = process, proc.isRunning else {
             healthTask?.cancel()
             pollTask?.cancel()
             releaseSleepAssertion()
-            phase = .stopped
+            if !preservingFailure {
+                phase = .stopped
+            }
             status = nil
             return
         }
 
-        phase = .stopping
+        let targetProc = proc
+        preservingFailureOnStop = preservingFailure
+        if !preservingFailure {
+            phase = .stopping
+        }
         healthTask?.cancel()
         pollTask?.cancel()
         releaseSleepAssertion()
         appendLog("[Controller] กำลังสั่งหยุดเซิร์ฟเวอร์...")
-        proc.terminate()
+        targetProc.terminate()
 
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard let self else { return }
-            if let p = self.process, p.isRunning {
-                kill(p.processIdentifier, SIGKILL)
+            if self.process === targetProc && targetProc.isRunning {
+                kill(targetProc.processIdentifier, SIGKILL)
             }
         }
     }
@@ -324,8 +377,12 @@ final class ServerManager: ObservableObject {
         refreshEngineMetadata()
         updateSleepAssertionForCurrentState()
 
-        if restartIfNeeded && needsRestart && phase.isRunning {
-            restartIfRunning()
+        if needsRestart {
+            if restartIfNeeded && phase.isRunning {
+                restartIfRunning()
+            } else if case .failed = phase {
+                phase = .stopped
+            }
         }
     }
 
@@ -366,7 +423,7 @@ final class ServerManager: ObservableObject {
     func copyLogs() {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(logs.joined(separator: "\n"), forType: .string)
+        pasteboard.setString(logs.map(\.text).joined(separator: "\n"), forType: .string)
     }
 
     // MARK: - Private Helpers
@@ -388,7 +445,8 @@ final class ServerManager: ObservableObject {
     }
 
     private func appendLog(_ line: String) {
-        logs.append(line)
+        logs.append(LogEntry(id: nextLogID, text: line))
+        nextLogID += 1
         if logs.count > maxLogLines {
             logs.removeFirst(logs.count - maxLogLines)
         }
@@ -421,7 +479,7 @@ final class ServerManager: ObservableObject {
 
             if !Task.isCancelled && self.phase == .starting {
                 self.phase = .failed("เซิร์ฟเวอร์ใช้เวลาเริ่มนานเกินกำหนด (Timeout 15 วินาที)")
-                self.stopServer()
+                self.stopServer(preservingFailure: true)
             }
         }
     }

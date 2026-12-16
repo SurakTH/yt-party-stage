@@ -97,10 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func bindMenuUpdates() {
-        manager.$phase
-            .combineLatest(manager.$status)
+        Publishers.CombineLatest3(manager.$phase, manager.$status, manager.$selectedNetworkTab)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _, _ in
+            .sink { [weak self] _, _, _ in
                 self?.rebuildStatusMenu()
             }
             .store(in: &cancellables)
@@ -151,7 +150,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         remoteItem.isEnabled = manager.phase.isRunning
         menu.addItem(remoteItem)
 
-        let copyItem = NSMenuItem(title: "คัดลอกลิงก์ Wi-Fi", action: #selector(copyUrlAction), keyEquivalent: "")
+        let copyTitle = (manager.selectedNetworkTab == .tailscale && manager.status?.tailscaleUrl != nil)
+            ? "คัดลอกลิงก์ Tailscale"
+            : "คัดลอกลิงก์ Wi-Fi"
+        let copyItem = NSMenuItem(title: copyTitle, action: #selector(copyUrlAction), keyEquivalent: "")
         copyItem.target = self
         copyItem.isEnabled = manager.phase.isRunning
         menu.addItem(copyItem)
@@ -175,7 +177,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "เปิดหน้าต่างควบคุม", action: #selector(showMainWindow), keyEquivalent: "0"))
+        let openAppMenuItem = NSMenuItem(title: "เปิดหน้าต่างควบคุม", action: #selector(showMainWindow), keyEquivalent: "0")
+        openAppMenuItem.target = self
+        appMenu.addItem(openAppMenuItem)
         let settingsMenuItem = NSMenuItem(title: "ตั้งค่า...", action: #selector(openSettingsAction), keyEquivalent: ",")
         settingsMenuItem.target = self
         appMenu.addItem(settingsMenuItem)

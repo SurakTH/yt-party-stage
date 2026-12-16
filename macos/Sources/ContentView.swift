@@ -400,12 +400,12 @@ struct ContentView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
-                            ForEach(Array(manager.logs.enumerated()), id: \.offset) { idx, line in
-                                Text(line)
+                            ForEach(manager.logs) { entry in
+                                Text(entry.text)
                                     .font(.system(size: 11, design: .monospaced))
                                     .textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .id(idx)
+                                    .id(entry.id)
                             }
                         }
                         .padding(8)
@@ -414,9 +414,9 @@ struct ContentView: View {
                     .background(Color.black.opacity(0.85))
                     .foregroundStyle(Color.green.opacity(0.92))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .onChange(of: manager.logs.count) { count in
-                        if count > 0 {
-                            proxy.scrollTo(count - 1, anchor: .bottom)
+                    .onChange(of: manager.logs.last?.id) { lastID in
+                        if let lastID {
+                            proxy.scrollTo(lastID, anchor: .bottom)
                         }
                     }
                 }
