@@ -52,3 +52,13 @@ jobs:
 
       - name: Run C# controller unit tests
         run: dotnet test windows/PartyKaraokeController.sln -c Release
+
+  macos-controller-tests:
+    name: macOS Controller Unit Tests (SwiftPM)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Swift controller unit tests
+        run: swift test --package-path macos

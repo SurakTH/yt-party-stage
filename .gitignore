@@ -6,6 +6,8 @@ data/
 *.log
 dist-macos/
 macos/build/
+macos/.build/
+macos/.swiftpm/
 dist-windows/
 windows/build/
 windows/src/*/bin/

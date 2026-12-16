@@ -86,6 +86,9 @@ jobs:
           npm ci
           npm --prefix client ci
 
+      - name: Run Swift controller unit tests
+        run: swift test --package-path macos
+
       - name: Build macOS App & DMG
         env:
           CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY || '-' }}

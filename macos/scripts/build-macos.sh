@@ -18,6 +18,8 @@ SKIP_DMG="${SKIP_DMG:-0}"
 ENGINE_ONLY="${ENGINE_ONLY:-0}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 APPLE_NOTARY_PROFILE="${APPLE_NOTARY_PROFILE:-}"
+BUNDLED_NODE_VERSION="${BUNDLED_NODE_VERSION:-22.24.0}"
+NODE_CACHE_DIR="${NODE_CACHE_DIR:-$HOME/.cache/yt-party-stage/node}"
 
 cd "$ROOT_DIR"
 
@@ -34,25 +36,106 @@ if [ "$ENGINE_ONLY" = "1" ] && [ ! -d "$APP_DIR" ]; then
   exit 1
 fi
 
+is_standalone_node() {
+  local bin="$1"
+  [ -x "$bin" ] || return 1
+  local deps
+  deps="$(otool -arch arm64 -L "$bin" 2>/dev/null | grep -E '^[[:space:]]+' | awk '{print $1}')"
+  [ -n "$deps" ] || return 1
+  while IFS= read -r dep; do
+    [ -z "$dep" ] && continue
+    case "$dep" in
+      /System/Library/*|/usr/lib/*) ;;
+      *) return 1 ;;
+    esac
+  done <<< "$deps"
+  return 0
+}
+
+resolve_standalone_node() {
+  if [ -n "${NODE_BIN:-}" ]; then
+    if [ ! -x "$NODE_BIN" ]; then
+      echo "[!] NODE_BIN is not executable: $NODE_BIN" >&2
+      exit 1
+    fi
+    if ! is_standalone_node "$NODE_BIN"; then
+      echo "[!] NODE_BIN ($NODE_BIN) is dynamically linked to non-system libraries:" >&2
+      otool -arch arm64 -L "$NODE_BIN" >&2 || true
+      exit 1
+    fi
+    echo "$NODE_BIN"
+    return 0
+  fi
+
+  local system_node
+  system_node="$(command -v node || true)"
+  if [ -n "$system_node" ] && is_standalone_node "$system_node"; then
+    echo "    Using standalone system Node.js: $system_node" >&2
+    echo "$system_node"
+    return 0
+  fi
+
+  local cached_dir="$NODE_CACHE_DIR/v${BUNDLED_NODE_VERSION}-darwin-arm64"
+  local cached_node="$cached_dir/node"
+  if is_standalone_node "$cached_node"; then
+    echo "    Using cached standalone Node.js v${BUNDLED_NODE_VERSION}: $cached_node" >&2
+    echo "$cached_node"
+    return 0
+  fi
+
+  echo "    System node (${system_node:-none}) is dynamically linked (e.g. Homebrew). Downloading official standalone Node.js v${BUNDLED_NODE_VERSION} (darwin-arm64)..." >&2
+  local dl_dir="$BUILD_TMP/node-download"
+  local tarball_name="node-v${BUNDLED_NODE_VERSION}-darwin-arm64.tar.gz"
+  local base_url="https://nodejs.org/dist/v${BUNDLED_NODE_VERSION}"
+  mkdir -p "$dl_dir" "$cached_dir"
+
+  curl -fsSL "$base_url/SHASUMS256.txt" -o "$dl_dir/SHASUMS256.txt"
+  curl -fsSL "$base_url/$tarball_name" -o "$dl_dir/$tarball_name"
+
+  local expected_sha actual_sha
+  expected_sha="$(grep "  $tarball_name\$" "$dl_dir/SHASUMS256.txt" | awk '{print $1}')"
+  actual_sha="$(shasum -a 256 "$dl_dir/$tarball_name" | awk '{print $1}')"
+  if [ -z "$expected_sha" ] || [ "$expected_sha" != "$actual_sha" ]; then
+    echo "[!] SHA-256 verification failed for $tarball_name (expected: ${expected_sha:-none}, actual: $actual_sha)" >&2
+    exit 1
+  fi
+
+  tar -xzf "$dl_dir/$tarball_name" -C "$dl_dir" "node-v${BUNDLED_NODE_VERSION}-darwin-arm64/bin/node"
+  local extracted_node="$dl_dir/node-v${BUNDLED_NODE_VERSION}-darwin-arm64/bin/node"
+  if ! is_standalone_node "$extracted_node"; then
+    echo "[!] Downloaded Node.js binary is not standalone:" >&2
+    otool -arch arm64 -L "$extracted_node" >&2 || true
+    exit 1
+  fi
+
+  cp "$extracted_node" "$cached_node.tmp"
+  chmod +x "$cached_node.tmp"
+  mv -f "$cached_node.tmp" "$cached_node"
+  echo "    Verified SHA-256 and cached standalone Node.js v${BUNDLED_NODE_VERSION}." >&2
+  echo "$cached_node"
+}
+
 echo "[1/6] Building web client (client/dist)..."
 npm run build
 
 if [ "$ENGINE_ONLY" != "1" ]; then
-  echo "[2/6] Compiling SwiftUI controller binary (arm64)..."
+  echo "[2/6] Compiling SwiftUI controller binary (arm64 via SwiftPM)..."
   rm -rf "$APP_DIR" "$BUILD_TMP"
   mkdir -p "$MACOS_BIN_DIR" "$RESOURCES_DIR" "$ENGINE_DIR/bin" "$BUILD_TMP"
 
-  swiftc \
-    -O \
-    -swift-version 5 \
-    -target arm64-apple-macos13.0 \
-    -framework AppKit \
-    -framework SwiftUI \
-    -framework CoreImage \
-    -framework IOKit \
-    -framework Combine \
-    "$MACOS_DIR/Sources/"*.swift \
-    -o "$MACOS_BIN_DIR/PartyKaraoke"
+  swift build \
+    --package-path "$MACOS_DIR" \
+    --scratch-path "$BUILD_TMP/swift-build" \
+    -c release \
+    --arch arm64
+  SWIFT_BIN_DIR="$(swift build \
+    --package-path "$MACOS_DIR" \
+    --scratch-path "$BUILD_TMP/swift-build" \
+    -c release \
+    --arch arm64 \
+    --show-bin-path)"
+  cp "$SWIFT_BIN_DIR/PartyKaraoke" "$MACOS_BIN_DIR/PartyKaraoke"
+  chmod +x "$MACOS_BIN_DIR/PartyKaraoke"
 
   echo "[3/6] Generating AppIcon.icns..."
   ICON_PNG="$BUILD_TMP/icon-1024.png"
@@ -68,18 +151,18 @@ if [ "$ENGINE_ONLY" != "1" ]; then
   iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 
   echo "[4/6] Bundling arm64 Node.js runtime..."
-  NODE_BIN="${NODE_BIN:-$(command -v node)}"
-  if [ ! -x "$NODE_BIN" ]; then
-    echo "[!] Node.js binary not found."
+  RESOLVED_NODE_BIN="$(resolve_standalone_node)"
+  if [ ! -x "$RESOLVED_NODE_BIN" ]; then
+    echo "[!] Standalone Node.js binary not found."
     exit 1
   fi
-  LIPO_INFO="$(lipo -info "$NODE_BIN" 2>&1 || true)"
+  LIPO_INFO="$(lipo -info "$RESOLVED_NODE_BIN" 2>&1 || true)"
   if echo "$LIPO_INFO" | grep -q "Architectures in the fat file"; then
-    lipo -thin arm64 "$NODE_BIN" -output "$ENGINE_DIR/bin/node"
+    lipo -thin arm64 "$RESOLVED_NODE_BIN" -output "$ENGINE_DIR/bin/node"
   elif echo "$LIPO_INFO" | grep -q "arm64"; then
-    cp "$NODE_BIN" "$ENGINE_DIR/bin/node"
+    cp "$RESOLVED_NODE_BIN" "$ENGINE_DIR/bin/node"
   else
-    echo "[!] Node binary at $NODE_BIN does not contain arm64 architecture: $LIPO_INFO"
+    echo "[!] Node binary at $RESOLVED_NODE_BIN does not contain arm64 architecture: $LIPO_INFO"
     exit 1
   fi
   chmod +x "$ENGINE_DIR/bin/node"
@@ -126,6 +209,14 @@ codesign "${SIGN_FLAGS[@]}" "$ENGINE_DIR/bin/node"
 codesign "${SIGN_FLAGS[@]}" "$MACOS_BIN_DIR/PartyKaraoke"
 codesign "${SIGN_FLAGS[@]}" "$APP_DIR"
 codesign --verify --deep --strict "$APP_DIR"
+
+if ! is_standalone_node "$ENGINE_DIR/bin/node"; then
+  echo "[!] Bundled node binary is not standalone (unexpected non-system dylibs):"
+  otool -arch arm64 -L "$ENGINE_DIR/bin/node"
+  exit 1
+fi
+BUNDLED_NODE_VER="$("$ENGINE_DIR/bin/node" -v)"
+echo "Verified standalone bundled Node.js: ${BUNDLED_NODE_VER}"
 
 if [ "$ENGINE_ONLY" != "1" ] && [ "$SKIP_DMG" != "1" ]; then
   DMG_NAME="Party-Karaoke-${APP_VERSION}-arm64.dmg"

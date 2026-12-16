@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import PartyKaraokeCore
 import SwiftUI
 
 @main
@@ -183,6 +184,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let settingsMenuItem = NSMenuItem(title: "ตั้งค่า...", action: #selector(openSettingsAction), keyEquivalent: ",")
         settingsMenuItem.target = self
         appMenu.addItem(settingsMenuItem)
+        let updateMenuItem = NSMenuItem(title: "ตรวจสอบเวอร์ชันใหม่...", action: #selector(checkForUpdatesAction), keyEquivalent: "")
+        updateMenuItem.target = self
+        appMenu.addItem(updateMenuItem)
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "ซ่อน Party Karaoke", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(.separator())
@@ -208,6 +212,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showMainWindow()
         if uiState.activeSettings == nil {
             uiState.activeSettings = SettingsUIState(config: manager.config)
+        }
+    }
+
+    @objc private func checkForUpdatesAction() {
+        showMainWindow()
+        if let existing = uiState.activeSettings {
+            existing.selectedTab = .advanced
+            existing.checkForUpdates(currentVersion: manager.bundleAppVersion)
+        } else {
+            uiState.activeSettings = SettingsUIState(
+                config: manager.config,
+                initialTab: .advanced,
+                autoCheckUpdates: true
+            )
         }
     }
 

@@ -12,9 +12,13 @@
 
 ---
 
-## 2. คำสั่ง Build
+## 2. คำสั่ง Build & Test
 
 ```bash
+# รัน Unit Tests ฝั่ง Swift (XCTest)
+npm run test:mac
+# หรือ: swift test --package-path macos
+
 # สร้างครบชุด: client/dist + Party Karaoke.app + Party-Karaoke-<version>-arm64.dmg + SHA256SUMS.txt
 npm run build:mac
 
@@ -24,6 +28,10 @@ npm run build:mac:app
 # อัปเดตเฉพาะ Engine ข้างใน .app เดิม (แก้เว็บ/Server แล้วเทสในไม่กี่วินาที)
 npm run build:mac:engine
 ```
+
+นอกจากนี้แอปยังรองรับป้ายแสดงสถานะโหมด YouTube API (`โหมด Official API` / `โหมด Scrape Guard`) ในหน้าตั้งค่า และปุ่ม **ตรวจสอบเวอร์ชันใหม่** จาก GitHub Releases ในแท็บ **ขั้นสูง** และเมนู **Party Karaoke → ตรวจสอบเวอร์ชันใหม่...**
+
+> **หมายเหตุสำหรับเครื่องที่ใช้ Homebrew Node:** สคริปต์ `build-macos.sh` จะตรวจ `otool -L` ให้อัตโนมัติ หาก `node` ในเครื่องเป็นแบบ Dynamic Linking (เช่น Homebrew) ระบบจะดาวน์โหลด Official Standalone Node.js `arm64` (`BUNDLED_NODE_VERSION`, ค่าเริ่มต้น `22.24.0`) พร้อมตรวจ SHA-256 และแคชไว้ที่ `~/.cache/yt-party-stage/node` ให้เอง เพื่อให้ `.app` ที่ได้เปิดใช้งานได้บน Mac ทุกเครื่องโดยไม่ต้องลง Node.js หรือ Homebrew
 
 ไฟล์ผลลัพธ์จะถูกสร้างไว้ใน `dist-macos/` (ถูก ignore ใน `.gitignore` แล้ว)
 

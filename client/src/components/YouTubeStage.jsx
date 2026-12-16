@@ -28,8 +28,9 @@ function loadYouTubeIframeApi() {
   return ytApiPromise;
 }
 
-function getEffectiveVolume(volume, ducked) {
-  return ducked ? Math.min(volume, 25) : volume;
+function getEffectiveVolume(volume, ducked, duckVolume = 25) {
+  const duckCap = Math.min(50, Math.max(0, Number(duckVolume ?? 25)));
+  return ducked ? Math.min(volume, duckCap) : volume;
 }
 
 export function YouTubeStage({
@@ -38,6 +39,7 @@ export function YouTubeStage({
   isPlaying = true,
   volume = 85,
   ducked = false,
+  duckVolume = 25,
   playbackNonce = 0,
   isLive = false,
   captionsEnabled = false,
@@ -68,6 +70,7 @@ export function YouTubeStage({
     isPlaying,
     volume,
     ducked,
+    duckVolume,
     playbackNonce,
     isLive,
     captionsEnabled,
@@ -85,6 +88,7 @@ export function YouTubeStage({
     isPlaying,
     volume,
     ducked,
+    duckVolume,
     playbackNonce,
     isLive,
     captionsEnabled,
@@ -234,7 +238,9 @@ export function YouTubeStage({
             if (destroyed) return;
             readyRef.current = true;
             const latest = latestPropsRef.current;
-            e.target.setVolume(getEffectiveVolume(latest.volume, latest.ducked));
+            e.target.setVolume(
+              getEffectiveVolume(latest.volume, latest.ducked, latest.duckVolume)
+            );
 
             if (latest.videoId && latest.videoId !== initialVideoId) {
               currentVideoRef.current = latest.videoId;
@@ -362,16 +368,16 @@ export function YouTubeStage({
     }
   }, [isPlaying]);
 
-  // Sync volume (auto-ducks to 25% while Siri or song pop-up is active)
+  // Sync volume (auto-ducks to configurable duckVolume while Siri or song pop-up is active)
   useEffect(() => {
     const player = playerRef.current;
     if (!player || !readyRef.current) return;
     try {
-      player.setVolume(getEffectiveVolume(volume, ducked));
+      player.setVolume(getEffectiveVolume(volume, ducked, duckVolume));
     } catch {
       // ignore
     }
-  }, [volume, ducked]);
+  }, [volume, ducked, duckVolume]);
 
   // Sync captions (CC on/off & language) without reloading the video
   useEffect(() => {
@@ -494,7 +500,11 @@ export function YouTubeStage({
     try {
       player.unMute();
       player.setVolume(
-        getEffectiveVolume(latestPropsRef.current.volume, latestPropsRef.current.ducked)
+        getEffectiveVolume(
+          latestPropsRef.current.volume,
+          latestPropsRef.current.ducked,
+          latestPropsRef.current.duckVolume
+        )
       );
       player.playVideo();
       tabAutoplayUnlocked = true;

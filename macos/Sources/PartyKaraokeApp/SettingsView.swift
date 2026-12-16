@@ -1,4 +1,5 @@
 import AppKit
+import PartyKaraokeCore
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
@@ -25,10 +26,31 @@ final class SettingsUIState: ObservableObject, Identifiable {
     @Published var validationError: String?
     @Published var isResetting = false
     @Published var resetFeedback: String?
+    @Published var isCheckingUpdate = false
+    @Published var updateResult: UpdateCheckResult? = nil
+    var autoCheckUpdates: Bool
 
-    init(config: ControllerConfig) {
+    init(
+        config: ControllerConfig,
+        initialTab: SettingsTab = .general,
+        autoCheckUpdates: Bool = false
+    ) {
+        self.selectedTab = initialTab
         self.draft = config
         self.portText = String(config.port)
+        self.autoCheckUpdates = autoCheckUpdates
+    }
+
+    func checkForUpdates(currentVersion: String) {
+        guard !isCheckingUpdate else { return }
+        isCheckingUpdate = true
+        updateResult = nil
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await UpdateChecker.checkLatestRelease(currentVersion: currentVersion)
+            self.updateResult = result
+            self.isCheckingUpdate = false
+        }
     }
 }
 
@@ -94,7 +116,13 @@ struct SettingsView: View {
             }
             .padding(16)
         }
-        .frame(width: 500, height: 530)
+        .frame(width: 500, height: 560)
+        .task {
+            if ui.autoCheckUpdates {
+                ui.autoCheckUpdates = false
+                ui.checkForUpdates(currentVersion: manager.bundleAppVersion)
+            }
+        }
     }
 
     private var generalTab: some View {
@@ -116,6 +144,20 @@ struct SettingsView: View {
             }
 
             Section("YouTube Data API v3 (ตัวเลือกเสริม)") {
+                let hasApiKey = !ui.draft.youtubeApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                HStack {
+                    Text("โหมดการค้นหาปัจจุบัน")
+                        .font(.callout)
+                    Spacer()
+                    Text(hasApiKey ? "โหมด Official API" : "โหมด Scrape Guard")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(hasApiKey ? .green : .orange)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background((hasApiKey ? Color.green : Color.orange).opacity(0.15))
+                        .clipShape(Capsule())
+                }
+
                 HStack(spacing: 6) {
                     if ui.revealApiKey {
                         TextField("", text: $ui.draft.youtubeApiKey, prompt: Text("ใส่ YOUTUBE_API_KEY (เว้นว่างได้)"))
@@ -219,6 +261,35 @@ struct SettingsView: View {
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
                 }
+                HStack {
+                    Button {
+                        ui.checkForUpdates(currentVersion: manager.bundleAppVersion)
+                    } label: {
+                        HStack(spacing: 6) {
+                            if ui.isCheckingUpdate {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Text(ui.isCheckingUpdate ? "กำลังตรวจสอบ..." : "ตรวจสอบเวอร์ชันใหม่")
+                        }
+                    }
+                    .disabled(ui.isCheckingUpdate)
+
+                    if let result = ui.updateResult, result.hasUpdate {
+                        Button("เปิดหน้าดาวน์โหลด") {
+                            NSWorkspace.shared.open(result.releaseUrl)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+
+                if let result = ui.updateResult {
+                    Text(result.message)
+                        .font(.caption)
+                        .foregroundStyle(result.hasUpdate ? .orange : (result.success ? .green : .red))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Button("คัดลอก Log เซิร์ฟเวอร์") {
                     manager.copyLogs()
                 }

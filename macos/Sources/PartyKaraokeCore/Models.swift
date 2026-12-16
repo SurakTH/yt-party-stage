@@ -2,18 +2,36 @@ import AppKit
 import CoreImage
 import Foundation
 
-struct EngineManifest: Codable {
-    var schemaVersion: Int = 1
-    var appVersion: String = "0.0.0"
-    var entry: String = "server/index.js"
-    var statusPath: String = "/api/controller/status"
-    var fallbackStatusPath: String = "/api/state"
-    var tvPath: String = "/tv"
-    var remotePath: String = "/"
+public struct EngineManifest: Codable, Equatable {
+    public var schemaVersion: Int
+    public var appVersion: String
+    public var entry: String
+    public var statusPath: String
+    public var fallbackStatusPath: String
+    public var tvPath: String
+    public var remotePath: String
 
-    static let `default` = EngineManifest()
+    public init(
+        schemaVersion: Int = 1,
+        appVersion: String = "0.0.0",
+        entry: String = "server/index.js",
+        statusPath: String = "/api/controller/status",
+        fallbackStatusPath: String = "/api/state",
+        tvPath: String = "/tv",
+        remotePath: String = "/"
+    ) {
+        self.schemaVersion = schemaVersion
+        self.appVersion = appVersion
+        self.entry = entry
+        self.statusPath = statusPath
+        self.fallbackStatusPath = fallbackStatusPath
+        self.tvPath = tvPath
+        self.remotePath = remotePath
+    }
 
-    static func load(from engineDir: URL) -> EngineManifest {
+    public static let `default` = EngineManifest()
+
+    public static func load(from engineDir: URL) -> EngineManifest {
         let manifestURL = engineDir.appendingPathComponent("engine.json")
         if let data = try? Data(contentsOf: manifestURL),
            let decoded = try? JSONDecoder().decode(EngineManifest.self, from: data) {
@@ -32,13 +50,13 @@ struct EngineManifest: Codable {
     }
 }
 
-enum EngineSourceMode: String, Codable, CaseIterable, Identifiable {
+public enum EngineSourceMode: String, Codable, CaseIterable, Identifiable {
     case bundled
     case custom
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .bundled: return "ในตัวแอป (Bundled)"
         case .custom: return "โฟลเดอร์ภายนอก (Custom)"
@@ -46,17 +64,37 @@ enum EngineSourceMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct ControllerConfig: Codable, Equatable {
-    var port: Int = 3456
-    var autoOpenTv: Bool = true
-    var autoStartOnLaunch: Bool = false
-    var preventSleep: Bool = true
-    var youtubeApiKey: String = ""
-    var engineSourceMode: EngineSourceMode = .bundled
-    var customEnginePath: String = ""
-    var customEnvVars: String = ""
+public struct ControllerConfig: Codable, Equatable {
+    public var port: Int
+    public var autoOpenTv: Bool
+    public var autoStartOnLaunch: Bool
+    public var preventSleep: Bool
+    public var youtubeApiKey: String
+    public var engineSourceMode: EngineSourceMode
+    public var customEnginePath: String
+    public var customEnvVars: String
 
-    static func parsedEnvVars(from raw: String) -> [String: String] {
+    public init(
+        port: Int = 3456,
+        autoOpenTv: Bool = true,
+        autoStartOnLaunch: Bool = false,
+        preventSleep: Bool = true,
+        youtubeApiKey: String = "",
+        engineSourceMode: EngineSourceMode = .bundled,
+        customEnginePath: String = "",
+        customEnvVars: String = ""
+    ) {
+        self.port = port
+        self.autoOpenTv = autoOpenTv
+        self.autoStartOnLaunch = autoStartOnLaunch
+        self.preventSleep = preventSleep
+        self.youtubeApiKey = youtubeApiKey
+        self.engineSourceMode = engineSourceMode
+        self.customEnginePath = customEnginePath
+        self.customEnvVars = customEnvVars
+    }
+
+    public static func parsedEnvVars(from raw: String) -> [String: String] {
         var result: [String: String] = [:]
         for line in raw.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,7 +113,7 @@ struct ControllerConfig: Codable, Equatable {
         return result
     }
 
-    static func load(from fileURL: URL) -> ControllerConfig {
+    public static func load(from fileURL: URL) -> ControllerConfig {
         guard let data = try? Data(contentsOf: fileURL),
               let decoded = try? JSONDecoder().decode(ControllerConfig.self, from: data) else {
             return ControllerConfig()
@@ -83,7 +121,7 @@ struct ControllerConfig: Codable, Equatable {
         return decoded
     }
 
-    func save(to fileURL: URL) throws {
+    public func save(to fileURL: URL) throws {
         let dir = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
@@ -94,13 +132,13 @@ struct ControllerConfig: Codable, Equatable {
     }
 }
 
-enum NetworkTab: String, CaseIterable, Identifiable {
+public enum NetworkTab: String, CaseIterable, Identifiable {
     case lan
     case tailscale
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .lan: return "Wi-Fi (LAN)"
         case .tailscale: return "Tailscale"
@@ -108,26 +146,26 @@ enum NetworkTab: String, CaseIterable, Identifiable {
     }
 }
 
-enum ServerPhase: Equatable {
+public enum ServerPhase: Equatable {
     case stopped
     case starting
     case running
     case stopping
     case failed(String)
 
-    var isRunning: Bool {
+    public var isRunning: Bool {
         if case .running = self { return true }
         return false
     }
 
-    var isBusy: Bool {
+    public var isBusy: Bool {
         switch self {
         case .starting, .stopping: return true
         default: return false
         }
     }
 
-    var titleText: String {
+    public var titleText: String {
         switch self {
         case .stopped: return "หยุดอยู่"
         case .starting: return "กำลังเริ่มเซิร์ฟเวอร์..."
@@ -138,22 +176,50 @@ enum ServerPhase: Equatable {
     }
 }
 
-struct ControllerStatusSnapshot: Equatable {
-    let appVersion: String?
-    let port: Int
-    let tvUrl: String
-    let remoteUrl: String
-    let lanUrl: String
-    let tailscaleUrl: String?
-    let activeUrl: String
-    let tvConnected: Bool
-    let queueCount: Int
-    let nowPlayingTitle: String?
-    let activeSlotTitle: String?
-    let effectiveMode: String
+public struct ControllerStatusSnapshot: Equatable {
+    public let appVersion: String?
+    public let port: Int
+    public let tvUrl: String
+    public let remoteUrl: String
+    public let lanUrl: String
+    public let tailscaleUrl: String?
+    public let activeUrl: String
+    public let tvConnected: Bool
+    public let queueCount: Int
+    public let nowPlayingTitle: String?
+    public let activeSlotTitle: String?
+    public let effectiveMode: String
+
+    public init(
+        appVersion: String?,
+        port: Int,
+        tvUrl: String,
+        remoteUrl: String,
+        lanUrl: String,
+        tailscaleUrl: String?,
+        activeUrl: String,
+        tvConnected: Bool,
+        queueCount: Int,
+        nowPlayingTitle: String?,
+        activeSlotTitle: String?,
+        effectiveMode: String
+    ) {
+        self.appVersion = appVersion
+        self.port = port
+        self.tvUrl = tvUrl
+        self.remoteUrl = remoteUrl
+        self.lanUrl = lanUrl
+        self.tailscaleUrl = tailscaleUrl
+        self.activeUrl = activeUrl
+        self.tvConnected = tvConnected
+        self.queueCount = queueCount
+        self.nowPlayingTitle = nowPlayingTitle
+        self.activeSlotTitle = activeSlotTitle
+        self.effectiveMode = effectiveMode
+    }
 
     // Primary decoder for GET /api/controller/status (schemaVersion: 1)
-    static func decodeControllerStatus(from data: Data, fallbackPort: Int, manifest: EngineManifest) -> ControllerStatusSnapshot? {
+    public static func decodeControllerStatus(from data: Data, fallbackPort: Int, manifest: EngineManifest) -> ControllerStatusSnapshot? {
         guard let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
         }
@@ -187,7 +253,7 @@ struct ControllerStatusSnapshot: Equatable {
     }
 
     // Defensive fallback decoder for legacy GET /api/state
-    static func decodeLegacyState(from data: Data, fallbackPort: Int, manifest: EngineManifest) -> ControllerStatusSnapshot? {
+    public static func decodeLegacyState(from data: Data, fallbackPort: Int, manifest: EngineManifest) -> ControllerStatusSnapshot? {
         guard let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
         }
@@ -221,19 +287,24 @@ struct ControllerStatusSnapshot: Equatable {
     }
 }
 
-struct LogEntry: Identifiable, Equatable {
-    let id: Int
-    let text: String
+public struct LogEntry: Identifiable, Equatable {
+    public let id: Int
+    public let text: String
+
+    public init(id: Int, text: String) {
+        self.id = id
+        self.text = text
+    }
 }
 
-enum QRCodeHelper {
+public enum QRCodeHelper {
     private static let context = CIContext()
     private static var cachedKey: String?
     private static var cachedSize: CGFloat = 0
     private static var cachedImage: NSImage?
 
     @MainActor
-    static func generate(from string: String, size: CGFloat = 240) -> NSImage? {
+    public static func generate(from string: String, size: CGFloat = 240) -> NSImage? {
         if cachedKey == string, cachedSize == size, let cachedImage {
             return cachedImage
         }

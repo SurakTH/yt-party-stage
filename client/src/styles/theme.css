@@ -955,6 +955,55 @@ a:focus-visible {
   font-weight: 600;
 }
 
+/* Siri Voice Studio */
+.voice-studio-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.voice-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.voice-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.voice-slider {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--champagne);
+  cursor: pointer;
+}
+
+/* Up Next TV Banner */
+@keyframes tvUpNextIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.tv-upnext-banner {
+  animation: tvUpNextIn 280ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
