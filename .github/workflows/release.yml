@@ -80,6 +80,10 @@ jobs:
               "### macOS Controller App (`Party Karaoke.app`)",
               "- สำหรับ Apple Silicon (M1–M4): ดาวน์โหลด `Party-Karaoke-" + ver + "-arm64.dmg` แล้วลาก `Party Karaoke.app` ลงใน `Applications`",
               "- หากเปิดครั้งแรกแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด **System Settings → Privacy & Security → Open Anyway** เพียงครั้งเดียว",
+              "",
+              "### Windows Controller App (`Party Karaoke.exe`)",
+              "- สำหรับ Windows 10/11 (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-win-x64.zip` แล้วแตกไฟล์เปิด `Party Karaoke.exe` ได้ทันที (ไม่ต้องลง Node.js หรือ .NET)",
+              "- หาก SmartScreen แจ้งเตือนครั้งแรก ให้กด **More info → Run anyway**",
             ].join("\n");
             fs.writeFileSync("/tmp/release-notes.md", body + "\n" + macNote + "\n");
           '
@@ -140,4 +144,50 @@ jobs:
           gh release upload "$TAG_NAME" \
             dist-macos/Party-Karaoke-*.dmg \
             dist-macos/SHA256SUMS.txt \
+            --clobber
+
+  attach-windows-zip:
+    name: Build & Attach Windows Portable ZIP (Optional Add-on)
+    needs: release-core
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+
+      - name: Run C# controller unit tests
+        run: dotnet test windows/PartyKaraokeController.sln -c Release
+
+      - name: Build Windows Controller & Portable ZIP
+        run: npm run build:win
+
+      - name: Upload Windows ZIP & checksums to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.release-core.outputs.tag_name }}
+        run: |
+          gh release upload "$TAG_NAME" `
+            dist-windows/Party-Karaoke-*.zip `
+            dist-windows/SHA256SUMS-windows.txt `
             --clobber
