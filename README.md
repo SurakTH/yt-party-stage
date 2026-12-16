@@ -110,6 +110,7 @@
    - *หรือติดตั้ง/อัปเกรดผ่าน Homebrew (Apple Silicon):*
      ```bash
      brew tap SurakTH/yt-party-stage https://github.com/SurakTH/yt-party-stage
+     brew trust surakth/yt-party-stage   # สำหรับ Homebrew 7+
      brew install --cask party-karaoke
      ```
 2. ดับเบิลคลิกเปิดแอปแล้วกดปุ่ม **เริ่มเซิร์ฟเวอร์** (หากเปิดครั้งแรกบนเครื่องอื่นแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด *System Settings → Privacy & Security → Open Anyway* แค่ครั้งเดียว)
