@@ -333,8 +333,8 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     [emitAck, hostPin]
   );
 
-  const emitTvSongEnded = useCallback((videoId) => {
-    socketRef.current?.emit('tv:song-ended', { videoId });
+  const emitTvSongEnded = useCallback((videoId, songId = '') => {
+    socketRef.current?.emit('tv:song-ended', { videoId, songId });
   }, []);
 
   const emitTvSongError = useCallback((videoId, code) => {

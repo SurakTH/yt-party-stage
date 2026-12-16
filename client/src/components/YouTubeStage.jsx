@@ -9,7 +9,7 @@ function loadYouTubeIframeApi() {
     return Promise.resolve(window.YT);
   }
   if (!ytApiPromise) {
-    ytApiPromise = new Promise((resolve) => {
+    ytApiPromise = new Promise((resolve, reject) => {
       const prev = window.onYouTubeIframeAPIReady;
       window.onYouTubeIframeAPIReady = () => {
         if (typeof prev === 'function') prev();
@@ -17,6 +17,10 @@ function loadYouTubeIframeApi() {
       };
       const tag = document.createElement('script');
       tag.src = 'https://www.youtube.com/iframe_api';
+      tag.onerror = () => {
+        ytApiPromise = null;
+        reject(new Error('YouTube IFrame API load failed'));
+      };
       document.head.appendChild(tag);
     });
   }
@@ -29,6 +33,7 @@ function getEffectiveVolume(volume, ducked) {
 
 export function YouTubeStage({
   videoId,
+  songId = '',
   isPlaying = true,
   volume = 85,
   ducked = false,
@@ -36,6 +41,7 @@ export function YouTubeStage({
   isLive = false,
   seekCommand = null,
   onProgress,
+  onPlaying,
   onEnded,
   onError,
 }) {
@@ -46,27 +52,33 @@ export function YouTubeStage({
   const currentNonceRef = useRef(playbackNonce);
   const watchdogRef = useRef(null);
   const lastSeekNonceRef = useRef(0);
+  const hasPlayedUnmutedRef = useRef(false);
+  const endedKeyRef = useRef('');
   const lastSentProgressRef = useRef({ videoId: '', sec: -1, dur: -1 });
   const latestPropsRef = useRef({
     videoId,
+    songId,
     isPlaying,
     volume,
     ducked,
     playbackNonce,
     isLive,
     onProgress,
+    onPlaying,
     onEnded,
     onError,
   });
 
   latestPropsRef.current = {
     videoId,
+    songId,
     isPlaying,
     volume,
     ducked,
     playbackNonce,
     isLive,
     onProgress,
+    onPlaying,
     onEnded,
     onError,
   };
@@ -82,11 +94,11 @@ export function YouTubeStage({
 
   function armAutoplayWatchdog(player) {
     clearWatchdog();
-    if (!player || !latestPropsRef.current.isPlaying) return;
+    if (!player || !latestPropsRef.current.isPlaying || hasPlayedUnmutedRef.current) return;
 
     watchdogRef.current = setTimeout(() => {
       try {
-        if (!latestPropsRef.current.isPlaying) return;
+        if (!latestPropsRef.current.isPlaying || hasPlayedUnmutedRef.current) return;
         const st = player.getPlayerState?.();
         // If browser blocked unmuted autoplay (-1 UNSTARTED, 5 CUED, or 2 PAUSED)
         if (st === -1 || st === 5 || st === 2 || st === undefined) {
@@ -97,7 +109,7 @@ export function YouTubeStage({
       } catch {
         // ignore
       }
-    }, 2000);
+    }, 3500);
   }
 
   useEffect(() => {
@@ -164,8 +176,10 @@ export function YouTubeStage({
             const latest = latestPropsRef.current;
             if (e.data === YT.PlayerState.PLAYING) {
               clearWatchdog();
+              latest.onPlaying?.();
               try {
                 if (!e.target.isMuted?.()) {
+                  hasPlayedUnmutedRef.current = true;
                   setNeedsUnmute(false);
                 }
               } catch {
@@ -174,7 +188,11 @@ export function YouTubeStage({
             }
             if (e.data === YT.PlayerState.ENDED && !latest.isLive) {
               clearWatchdog();
-              latest.onEnded?.(currentVideoRef.current || latest.videoId);
+              const vid = currentVideoRef.current || latest.videoId;
+              const endKey = `${vid}:${latest.songId || latest.playbackNonce}`;
+              if (endedKeyRef.current === endKey) return;
+              endedKeyRef.current = endKey;
+              latest.onEnded?.(vid, latest.songId);
             }
           },
           onError: (e) => {
@@ -188,7 +206,8 @@ export function YouTubeStage({
           },
         },
       });
-    });
+    })
+      .catch(() => {});
 
     return () => {
       destroyed = true;

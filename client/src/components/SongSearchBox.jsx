@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link2, ListPlus, MessageSquareText, Plus, Search, Shuffle } from 'lucide-react';
+import { ExternalLink, Link2, ListPlus, MessageSquareText, Plus, Search, Shuffle } from 'lucide-react';
 
 function looksLikeYouTubeUrl(val) {
   const s = val.trim();
@@ -13,9 +13,19 @@ function hasYouTubePlaylistParam(val) {
   return Boolean(match && !/^RD/i.test(match[1]));
 }
 
-function hasSingleVideoHint(val) {
+function extractYouTubeVideoId(val) {
   const s = val.trim();
-  return /[?&]v=[A-Za-z0-9_-]{11}/i.test(s) || /youtu\.be\/[A-Za-z0-9_-]{11}/i.test(s);
+  const vMatch = /[?&]v=([A-Za-z0-9_-]{11})/i.exec(s);
+  if (vMatch) return vMatch[1];
+  const shortMatch = /youtu\.be\/([A-Za-z0-9_-]{11})/i.exec(s);
+  if (shortMatch) return shortMatch[1];
+  const pathMatch = /\/(?:live|shorts|embed|v)\/([A-Za-z0-9_-]{11})/i.exec(s);
+  if (pathMatch) return pathMatch[1];
+  return null;
+}
+
+function hasSingleVideoHint(val) {
+  return Boolean(extractYouTubeVideoId(val));
 }
 
 export function SongSearchBox({
@@ -33,6 +43,8 @@ export function SongSearchBox({
   const [results, setResults] = useState([]);
   const [resolvedVideo, setResolvedVideo] = useState(null);
   const [resolvedPlaylist, setResolvedPlaylist] = useState(null);
+  const [pendingPlaylistUrl, setPendingPlaylistUrl] = useState('');
+  const [loadingPlaylist, setLoadingPlaylist] = useState(false);
   const [addingPlaylist, setAddingPlaylist] = useState(false);
   const [addedIds, setAddedIds] = useState({});
   const [errorMsg, setErrorMsg] = useState('');
@@ -58,6 +70,7 @@ export function SongSearchBox({
       lastResolvedQueryRef.current = '';
       setResolvedVideo(null);
       setResolvedPlaylist(null);
+      setPendingPlaylistUrl('');
       return;
     }
     if (trimmed === lastResolvedQueryRef.current) {
@@ -72,10 +85,13 @@ export function SongSearchBox({
       setErrorMsg('');
 
       const isPlaylist = hasYouTubePlaylistParam(trimmed);
-      const hasVideo = hasSingleVideoHint(trimmed);
+      const fallbackVideoId = extractYouTubeVideoId(trimmed);
+      const hasVideo = Boolean(fallbackVideoId);
 
       const tasks = [];
-      if (isPlaylist && onAddBatchRef.current) {
+      // Only auto-scrape playlist when URL is a pure playlist link without a single video ID
+      if (isPlaylist && !hasVideo && onAddBatchRef.current) {
+        setPendingPlaylistUrl('');
         tasks.push(
           fetch('/api/resolve-playlist', {
             method: 'POST',
@@ -90,17 +106,16 @@ export function SongSearchBox({
             .catch((err) => {
               if (!cancelled && err?.name !== 'AbortError') {
                 setResolvedPlaylist(null);
-                if (!hasVideo) {
-                  setErrorMsg(err?.error || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ');
-                }
+                setErrorMsg(err?.error || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ');
               }
             })
         );
       } else {
         setResolvedPlaylist(null);
+        setPendingPlaylistUrl(isPlaylist && hasVideo && onAddBatchRef.current ? trimmed : '');
       }
 
-      if (!isPlaylist || hasVideo) {
+      if (hasVideo || !isPlaylist) {
         tasks.push(
           fetch('/api/resolve-url', {
             method: 'POST',
@@ -116,8 +131,21 @@ export function SongSearchBox({
             })
             .catch((err) => {
               if (!cancelled && err?.name !== 'AbortError') {
-                setResolvedVideo(null);
-                if (!isPlaylist) setErrorMsg(err?.error || 'ไม่พบวิดีโอจากลิงก์นี้');
+                if (fallbackVideoId) {
+                  setResolvedVideo({
+                    videoId: fallbackVideoId,
+                    title: `วิดีโอ YouTube (${fallbackVideoId})`,
+                    channel: 'YouTube',
+                    durationText: '',
+                    durationSeconds: 0,
+                    thumbnail: `https://i.ytimg.com/vi/${fallbackVideoId}/hqdefault.jpg`,
+                    url: trimmed,
+                  });
+                  setErrorMsg('');
+                } else {
+                  setResolvedVideo(null);
+                  if (!isPlaylist) setErrorMsg(err?.error || 'ไม่พบวิดีโอจากลิงก์นี้');
+                }
               }
             })
         );
@@ -136,6 +164,30 @@ export function SongSearchBox({
       controller.abort();
     };
   }, [query, canAddBatch]);
+
+  const loadPendingPlaylist = async () => {
+    if (!pendingPlaylistUrl || loadingPlaylist) return;
+    setLoadingPlaylist(true);
+    setErrorMsg('');
+    try {
+      const resp = await fetch('/api/resolve-playlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: pendingPlaylistUrl, limit: 25 }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setErrorMsg(data?.error || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ');
+        return;
+      }
+      setResolvedPlaylist(data?.playlist || null);
+      setPendingPlaylistUrl('');
+    } catch {
+      setErrorMsg('โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ');
+    } finally {
+      setLoadingPlaylist(false);
+    }
+  };
 
   const runSearch = async (e, overrideKaraoke) => {
     e?.preventDefault();
@@ -225,7 +277,7 @@ export function SongSearchBox({
             style={{ padding: '6px 11px' }}
             onClick={() => {
               setKaraokeOnly(false);
-              if (query.trim() && !looksLikeYouTubeUrl(query)) {
+              if (results.length > 0 && query.trim() && !looksLikeYouTubeUrl(query)) {
                 runSearch(null, false);
               }
             }}
@@ -238,7 +290,7 @@ export function SongSearchBox({
             style={{ padding: '6px 11px' }}
             onClick={() => {
               setKaraokeOnly(true);
-              if (query.trim() && !looksLikeYouTubeUrl(query)) {
+              if (results.length > 0 && query.trim() && !looksLikeYouTubeUrl(query)) {
                 runSearch(null, true);
               }
             }}
@@ -276,9 +328,38 @@ export function SongSearchBox({
         </p>
       )}
       {errorMsg && (
-        <p style={{ color: 'var(--crimson)', fontSize: 'var(--text-sm)', margin: 0 }}>
-          {errorMsg}
-        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <p style={{ color: 'var(--crimson)', fontSize: 'var(--text-sm)', margin: 0 }}>
+            {errorMsg}
+          </p>
+          {query.trim() && !looksLikeYouTubeUrl(query) && (
+            <a
+              href={`https://m.youtube.com/results?search_query=${encodeURIComponent(query.trim())}`}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-secondary"
+              style={{ minHeight: 38, fontSize: 'var(--text-sm)', textDecoration: 'none' }}
+            >
+              <ExternalLink size={15} />
+              เปิด YouTube หาลิงก์มาวาง
+            </a>
+          )}
+        </div>
+      )}
+
+      {pendingPlaylistUrl && !resolvedPlaylist && onAddBatch && (
+        <button
+          type="button"
+          className="btn-secondary"
+          style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+          disabled={loadingPlaylist}
+          onClick={loadPendingPlaylist}
+        >
+          <ListPlus size={16} color="var(--champagne)" />
+          {loadingPlaylist
+            ? 'กำลังโหลดรายการเพลงในเพลย์ลิสต์...'
+            : 'ลิงก์นี้มีเพลย์ลิสต์ — กดเพื่อโหลดรายการเพลงทั้งหมด'}
+        </button>
       )}
 
       {resolvedPlaylist && onAddBatch && (
@@ -393,6 +474,8 @@ function SearchVideoRow({ video, added, onAdd }) {
         alt=""
         width={92}
         height={56}
+        loading="lazy"
+        referrerPolicy="no-referrer"
         style={{ borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
       />
       <div style={{ minWidth: 0, flex: 1 }}>

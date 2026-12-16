@@ -431,7 +431,11 @@ export function createKaraokeServer(options = {}) {
       const results = await searchYouTube(q, { karaokeOnly, limit: 12 });
       res.json({ results });
     } catch (err) {
-      res.status(500).json({ error: err?.message || 'ค้นหา YouTube ไม่สำเร็จ' });
+      res.status(err?.statusCode || 500).json({
+        error: err?.message || 'ค้นหา YouTube ไม่สำเร็จ',
+        code: err?.code || '',
+        retryAfterSec: err?.retryAfterSec || 0,
+      });
     }
   });
 
@@ -458,9 +462,11 @@ export function createKaraokeServer(options = {}) {
       const playlist = await resolveYouTubePlaylist(url, { limit });
       res.json({ playlist });
     } catch (err) {
-      res
-        .status(err?.statusCode || 400)
-        .json({ error: err?.message || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ' });
+      res.status(err?.statusCode || 400).json({
+        error: err?.message || 'โหลดเพลย์ลิสต์ YouTube ไม่สำเร็จ',
+        code: err?.code || '',
+        retryAfterSec: err?.retryAfterSec || 0,
+      });
     }
   });
 
@@ -604,6 +610,13 @@ export function createKaraokeServer(options = {}) {
 
     socket.on('tv:song-ended', (payload = {}) => {
       if (!tvSocketIds.has(socket.id)) return;
+      if (
+        payload?.songId &&
+        store.state.nowPlaying?.id &&
+        payload.songId !== store.state.nowPlaying.id
+      ) {
+        return;
+      }
       if (
         payload?.videoId &&
         store.state.nowPlaying?.videoId &&

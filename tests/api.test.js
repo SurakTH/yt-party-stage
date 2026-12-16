@@ -896,6 +896,37 @@ test('Audit hardening: YouTube rate limiter returns 429, Auto-DJ auto-starts whe
     assert.equal(tickAt22.waitingForSongEnd, false);
     assert.equal(tickAt22.effectiveMode, 'custom_screen');
     assert.equal(tickAt22.activeSlot?.id, 's2');
+
+    // 4. tv:song-ended ignores stale songId even when consecutive songs share the same videoId
+    await emitWithAck(guest, 'schedule:toggle-enabled', { pin: '1234', enabled: false });
+    await emitWithAck(guest, 'queue:clear', { pin: '1234', queueKey: 'freeplay' });
+    srv.store.state.nowPlaying = null;
+    await emitWithAck(guest, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Same Video Round 1',
+      singerName: 'พีท',
+      clientId: 'g1',
+    });
+    await emitWithAck(guest, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Same Video Round 2',
+      singerName: 'มิ้นท์',
+      clientId: 'g2',
+    });
+    const firstSongId = srv.store.state.nowPlaying.id;
+    assert.equal(srv.store.state.nowPlaying.title, 'Same Video Round 1');
+
+    // Advance to Round 2
+    tv.emit('tv:song-ended', { videoId: 'dQw4w9WgXcQ', songId: firstSongId });
+    await new Promise((r) => setTimeout(r, 50));
+    const secondSongId = srv.store.state.nowPlaying.id;
+    assert.equal(srv.store.state.nowPlaying.title, 'Same Video Round 2');
+
+    // Duplicate stale ENDED event with firstSongId MUST NOT skip Round 2
+    tv.emit('tv:song-ended', { videoId: 'dQw4w9WgXcQ', songId: firstSongId });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.store.state.nowPlaying?.id, secondSongId);
+    assert.equal(srv.store.state.nowPlaying?.title, 'Same Video Round 2');
   } finally {
     tv.disconnect();
     guest.disconnect();

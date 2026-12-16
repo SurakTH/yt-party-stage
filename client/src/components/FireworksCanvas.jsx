@@ -25,8 +25,9 @@ export function FireworksCanvas({ active = true, intense = false, contained = fa
     const particles = [];
 
     function spawnBurst(x, y) {
+      if (particles.length >= 220) return;
       const color = COLORS[Math.floor(Math.random() * COLORS.length)];
-      const count = intense ? 38 : 24;
+      const count = Math.min(intense ? 38 : 24, 220 - particles.length);
       for (let i = 0; i < count; i++) {
         const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
         const speed = (intense ? 2.8 : 1.9) + Math.random() * 2.6;

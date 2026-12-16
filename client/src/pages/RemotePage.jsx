@@ -103,6 +103,8 @@ export function RemotePage({ defaultTab = 'search' }) {
   const [showAnnounce, setShowAnnounce] = useState(false);
   const [showJump, setShowJump] = useState(false);
   const [duplicateConfirm, setDuplicateConfirm] = useState(null);
+  const [draftVolume, setDraftVolume] = useState(null);
+  const volumeThrottleRef = useRef(0);
 
   const activeQueueKey = state?.activeQueueKey || 'freeplay';
   const queues = state?.queues || { freeplay: [] };
@@ -700,6 +702,8 @@ export function RemotePage({ defaultTab = 'search' }) {
                           alt=""
                           width={60}
                           height={40}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
                           style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
                         />
                         <div style={{ minWidth: 0, flex: 1 }}>
@@ -921,13 +925,31 @@ export function RemotePage({ defaultTab = 'search' }) {
                     type="range"
                     min={0}
                     max={100}
-                    value={currentVolume}
-                    onChange={(e) => sendPlayerCmd('volume', Number(e.target.value))}
+                    value={draftVolume ?? currentVolume}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setDraftVolume(val);
+                      const now = Date.now();
+                      if (now - volumeThrottleRef.current >= 120) {
+                        volumeThrottleRef.current = now;
+                        sendPlayerCmd('volume', val);
+                      }
+                    }}
+                    onMouseUp={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      setDraftVolume(null);
+                      sendPlayerCmd('volume', val);
+                    }}
+                    onTouchEnd={(e) => {
+                      const val = Number(e.currentTarget.value);
+                      setDraftVolume(null);
+                      sendPlayerCmd('volume', val);
+                    }}
                     style={{ flex: 1, accentColor: 'var(--champagne)' }}
                     aria-label="ระดับเสียงทีวี"
                   />
                   <span className="tabular" style={{ width: 42, textAlign: 'right', fontSize: 'var(--text-sm)' }}>
-                    {currentVolume}%
+                    {draftVolume ?? currentVolume}%
                   </span>
                 </div>
 

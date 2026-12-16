@@ -3,10 +3,25 @@ import ytSearch from 'yt-search';
 export const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 export const PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
 
-const SEARCH_TTL_MS = 5 * 60 * 1000;
-const EMPTY_SEARCH_TTL_MS = 30 * 1000;
-const VIDEO_TTL_MS = 15 * 60 * 1000;
-const PLAYLIST_TTL_MS = 10 * 60 * 1000;
+const SEARCH_TTL_MS = 30 * 60 * 1000;
+const EMPTY_SEARCH_TTL_MS = 45 * 1000;
+const VIDEO_TTL_MS = 60 * 60 * 1000;
+const PLAYLIST_TTL_MS = 30 * 60 * 1000;
+
+const DEFAULT_GUARD_CONFIG = {
+  minIntervalMs: 1200,
+  maxPerMinute: 18,
+  timeoutMs: 8000,
+  baseCooldownMs: 60000,
+  maxCooldownMs: 180000,
+};
+
+let guardConfig = { ...DEFAULT_GUARD_CONFIG };
+let scrapeTimestamps = [];
+let lastScrapeAt = 0;
+let scrapeQueueTail = Promise.resolve();
+let consecutiveScrapeFailures = 0;
+let circuitOpenUntil = 0;
 
 function createTtlCache(maxEntries = 250) {
   const map = new Map();
@@ -35,15 +50,139 @@ function createTtlCache(maxEntries = 250) {
   };
 }
 
-const ytResultCache = createTtlCache(250);
+const ytResultCache = createTtlCache(500);
 const ytInFlight = new Map();
 
+export function configureYouTubeGuard(patch = {}) {
+  guardConfig = { ...guardConfig, ...patch };
+}
+
+export function resetYouTubeGuard() {
+  guardConfig = { ...DEFAULT_GUARD_CONFIG };
+  scrapeTimestamps = [];
+  lastScrapeAt = 0;
+  scrapeQueueTail = Promise.resolve();
+  consecutiveScrapeFailures = 0;
+  circuitOpenUntil = 0;
+}
+
+export function getYouTubeGuardStatus() {
+  const now = Date.now();
+  scrapeTimestamps = scrapeTimestamps.filter((t) => now - t < 60000);
+  return {
+    scrapesLastMinute: scrapeTimestamps.length,
+    maxPerMinute: guardConfig.maxPerMinute,
+    consecutiveFailures: consecutiveScrapeFailures,
+    cooldownRemainingSec:
+      now < circuitOpenUntil ? Math.max(1, Math.ceil((circuitOpenUntil - now) / 1000)) : 0,
+  };
+}
+
 /**
- * Clears in-memory YouTube lookup caches (useful for automated tests).
+ * Clears in-memory YouTube lookup caches and resets scrape guard (useful for automated tests).
  */
 export function clearYouTubeCaches() {
   ytResultCache.clear();
   ytInFlight.clear();
+  resetYouTubeGuard();
+}
+
+function runWithTimeout(fn, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error('YouTube ตอบสนองช้าเกินไป กรุณาลองใหม่');
+      err.statusCode = 504;
+      err.code = 'YT_TIMEOUT';
+      reject(err);
+    }, timeoutMs);
+
+    Promise.resolve()
+      .then(fn)
+      .then(resolve, reject)
+      .finally(() => clearTimeout(timer));
+  });
+}
+
+function makeCooldownError(untilMs) {
+  const retryAfterSec = Math.max(1, Math.ceil((untilMs - Date.now()) / 1000));
+  const err = new Error(
+    `YouTube พักการค้นหาชั่วคราว (รออีก ${retryAfterSec} วิ) — ยังวางลิงก์ YouTube ตรงๆ หรือเปิดเพลงจากประวัติได้ทันที!`
+  );
+  err.statusCode = 503;
+  err.code = 'YT_COOLDOWN';
+  err.retryAfterSec = retryAfterSec;
+  return err;
+}
+
+function makePacedError() {
+  const err = new Error(
+    'มีการค้นหาพร้อมกันหลายคน กรุณารอสักครู่ (หรือวางลิงก์ YouTube ตรงๆ ได้เลย)'
+  );
+  err.statusCode = 429;
+  err.code = 'YT_PACED';
+  return err;
+}
+
+/**
+ * Global serialized pacer + sliding-window budget + circuit breaker for yt-search HTML scrapes.
+ * Cache hits, official oEmbed, and YOUTUBE_API_KEY lookups bypass this guard.
+ */
+export async function runGuardedScrape(scrapeFn) {
+  const now = Date.now();
+  if (now < circuitOpenUntil) {
+    throw makeCooldownError(circuitOpenUntil);
+  }
+  scrapeTimestamps = scrapeTimestamps.filter((t) => now - t < 60000);
+  if (scrapeTimestamps.length >= guardConfig.maxPerMinute) {
+    throw makePacedError();
+  }
+
+  const task = scrapeQueueTail.then(async () => {
+    const tNow = Date.now();
+    if (tNow < circuitOpenUntil) {
+      throw makeCooldownError(circuitOpenUntil);
+    }
+
+    const waitMs = Math.max(0, guardConfig.minIntervalMs - (tNow - lastScrapeAt));
+    if (waitMs > 0) {
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+
+    const execNow = Date.now();
+    if (execNow < circuitOpenUntil) {
+      throw makeCooldownError(circuitOpenUntil);
+    }
+    scrapeTimestamps = scrapeTimestamps.filter((t) => execNow - t < 60000);
+    if (scrapeTimestamps.length >= guardConfig.maxPerMinute) {
+      throw makePacedError();
+    }
+
+    lastScrapeAt = execNow;
+    scrapeTimestamps.push(execNow);
+
+    try {
+      const result = await runWithTimeout(scrapeFn, guardConfig.timeoutMs);
+      consecutiveScrapeFailures = 0;
+      circuitOpenUntil = 0;
+      return result;
+    } catch (err) {
+      consecutiveScrapeFailures += 1;
+      const backoffMs = Math.min(
+        guardConfig.maxCooldownMs,
+        guardConfig.baseCooldownMs * consecutiveScrapeFailures
+      );
+      circuitOpenUntil = Date.now() + backoffMs;
+      if (err && typeof err === 'object') {
+        err.statusCode = err.statusCode || 503;
+        err.code = err.code || 'YT_COOLDOWN';
+        err.retryAfterSec = Math.max(1, Math.ceil(backoffMs / 1000));
+      }
+      throw err;
+    }
+  });
+
+  scrapeQueueTail = task.catch(() => {});
+  return task;
 }
 
 async function runCachedLookup(cacheKey, ttlMs, fetcher, getTtl) {
@@ -189,7 +328,44 @@ export async function searchYouTube(rawQuery, { karaokeOnly = false, limit = 12 
     cacheKey,
     SEARCH_TTL_MS,
     async () => {
-      const res = await ytSearch(effectiveQuery);
+      const apiKey = process.env.YOUTUBE_API_KEY?.trim();
+      if (apiKey) {
+        try {
+          const apiUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=${limit}&q=${encodeURIComponent(
+            effectiveQuery
+          )}&key=${encodeURIComponent(apiKey)}`;
+          const resp = await fetch(apiUrl, { signal: AbortSignal.timeout(5000) });
+          if (resp.ok) {
+            const data = await resp.json();
+            const items = Array.isArray(data?.items) ? data.items : [];
+            return items
+              .map((item) => {
+                const vid = item?.id?.videoId || '';
+                if (!YOUTUBE_ID_RE.test(vid)) return null;
+                const snippet = item.snippet || {};
+                const thumb =
+                  snippet.thumbnails?.high?.url ||
+                  snippet.thumbnails?.medium?.url ||
+                  `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+                return {
+                  videoId: vid,
+                  title: snippet.title || 'Untitled Video',
+                  channel: snippet.channelTitle || 'YouTube',
+                  durationText: '',
+                  durationSeconds: 0,
+                  thumbnail: thumb,
+                  isLive: snippet.liveBroadcastContent === 'live',
+                  url: `https://www.youtube.com/watch?v=${vid}`,
+                };
+              })
+              .filter(Boolean);
+          }
+        } catch {
+          // Fall through to guarded yt-search fallback
+        }
+      }
+
+      const res = await runGuardedScrape(() => ytSearch(effectiveQuery));
       const videos = Array.isArray(res?.videos) ? res.videos : [];
 
       return videos
@@ -247,22 +423,24 @@ export async function resolveYouTubeVideo(urlOrId) {
       // Fall through to yt-search
     }
 
-    try {
-      const meta = await ytSearch({ videoId });
-      if (meta && meta.videoId) {
-        return {
-          videoId,
-          title: meta.title || `YouTube (${videoId})`,
-          channel: meta.author?.name || 'YouTube',
-          durationText: meta.timestamp || (meta.seconds === 0 ? 'LIVE' : ''),
-          durationSeconds: Number(meta.seconds) || 0,
-          thumbnail: meta.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-          isLive: Number(meta.seconds) === 0,
-          url: `https://www.youtube.com/watch?v=${videoId}`,
-        };
+    if (Date.now() >= circuitOpenUntil) {
+      try {
+        const meta = await runGuardedScrape(() => ytSearch({ videoId }));
+        if (meta && meta.videoId) {
+          return {
+            videoId,
+            title: meta.title || `YouTube (${videoId})`,
+            channel: meta.author?.name || 'YouTube',
+            durationText: meta.timestamp || (meta.seconds === 0 ? 'LIVE' : ''),
+            durationSeconds: Number(meta.seconds) || 0,
+            thumbnail: meta.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            isLive: Number(meta.seconds) === 0,
+            url: `https://www.youtube.com/watch?v=${videoId}`,
+          };
+        }
+      } catch {
+        // Fall through to minimal safe object
       }
-    } catch {
-      // Fall through to minimal safe object
     }
 
     return {
@@ -292,7 +470,7 @@ export async function resolveYouTubePlaylist(urlOrId, { limit = 25 } = {}) {
   const cap = Math.min(25, Math.max(1, Number(limit) || 25));
   const cacheKey = `playlist:${listId}:${cap}`;
   return runCachedLookup(cacheKey, PLAYLIST_TTL_MS, async () => {
-    const res = await ytSearch({ listId });
+    const res = await runGuardedScrape(() => ytSearch({ listId }));
     const rawVideos = Array.isArray(res?.videos) ? res.videos : [];
 
     const seen = new Set();

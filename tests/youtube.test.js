@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   clearYouTubeCaches,
+  configureYouTubeGuard,
+  getYouTubeGuardStatus,
   parseYouTubeId,
   parseYouTubePlaylistId,
+  resetYouTubeGuard,
   resolveYouTubeVideo,
+  runGuardedScrape,
+  searchYouTube,
 } from '../server/youtube.js';
 
 test('parseYouTubeId extracts valid 11-char IDs from all YouTube URL formats', () => {
@@ -82,6 +87,99 @@ test('resolveYouTubeVideo prefers oEmbed, deduplicates/caches lookups, and clear
     assert.equal(fetchCalls, 2);
   } finally {
     globalThis.fetch = originalFetch;
+    clearYouTubeCaches();
+  }
+});
+
+test('searchYouTube uses official YOUTUBE_API_KEY when set and caches results (0% scraping)', async () => {
+  clearYouTubeCaches();
+  const prevKey = process.env.YOUTUBE_API_KEY;
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+
+  process.env.YOUTUBE_API_KEY = 'test-yt-key-123';
+  globalThis.fetch = async (url) => {
+    fetchCalls += 1;
+    assert.ok(String(url).includes('googleapis.com/youtube/v3/search'));
+    assert.ok(String(url).includes('key=test-yt-key-123'));
+    return new Response(
+      JSON.stringify({
+        items: [
+          {
+            id: { videoId: '9bZkp7q19f0' },
+            snippet: {
+              title: 'Official API Song',
+              channelTitle: 'Official Channel',
+              liveBroadcastContent: 'none',
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  try {
+    const res1 = await searchYouTube('test song', { limit: 5 });
+    assert.equal(res1.length, 1);
+    assert.equal(res1[0].videoId, '9bZkp7q19f0');
+    assert.equal(res1[0].title, 'Official API Song');
+    assert.equal(fetchCalls, 1);
+
+    const res2 = await searchYouTube('test song', { limit: 5 });
+    assert.equal(res2.length, 1);
+    assert.equal(fetchCalls, 1);
+  } finally {
+    if (prevKey === undefined) delete process.env.YOUTUBE_API_KEY;
+    else process.env.YOUTUBE_API_KEY = prevKey;
+    globalThis.fetch = originalFetch;
+    clearYouTubeCaches();
+  }
+});
+
+test('runGuardedScrape enforces global pacer budget and circuit breaker cooldown', async () => {
+  clearYouTubeCaches();
+  configureYouTubeGuard({
+    minIntervalMs: 5,
+    maxPerMinute: 2,
+    timeoutMs: 1000,
+    baseCooldownMs: 2000,
+    maxCooldownMs: 5000,
+  });
+
+  try {
+    const a = await runGuardedScrape(async () => 'ok1');
+    const b = await runGuardedScrape(async () => 'ok2');
+    assert.equal(a, 'ok1');
+    assert.equal(b, 'ok2');
+    assert.equal(getYouTubeGuardStatus().scrapesLastMinute, 2);
+
+    await assert.rejects(
+      () => runGuardedScrape(async () => 'ok3'),
+      (err) => err?.statusCode === 429 && err?.code === 'YT_PACED'
+    );
+
+    resetYouTubeGuard();
+    configureYouTubeGuard({
+      minIntervalMs: 5,
+      maxPerMinute: 10,
+      timeoutMs: 1000,
+      baseCooldownMs: 2000,
+      maxCooldownMs: 5000,
+    });
+
+    await assert.rejects(() =>
+      runGuardedScrape(async () => {
+        throw new Error('Upstream 429');
+      })
+    );
+    assert.ok(getYouTubeGuardStatus().cooldownRemainingSec >= 1);
+
+    await assert.rejects(
+      () => runGuardedScrape(async () => 'blocked'),
+      (err) => err?.statusCode === 503 && err?.code === 'YT_COOLDOWN'
+    );
+  } finally {
     clearYouTubeCaches();
   }
 });

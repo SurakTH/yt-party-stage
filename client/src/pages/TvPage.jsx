@@ -139,7 +139,10 @@ export function TvPage() {
   const announceCleanupRef = useRef(null);
   const photoTimerRef = useRef(null);
   const reactionTimersRef = useRef(new Set());
+  const consecutiveErrorsRef = useRef(0);
+  const volumeThrottleRef = useRef(0);
   const latestRef = useRef({});
+  const [draftVolume, setDraftVolume] = useState(null);
 
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
   const activeSlot = scheduleState?.activeSlot || null;
@@ -810,13 +813,16 @@ export function TvPage() {
     const code = errInfo?.code || 150;
     emitTvSongError(vid, code);
     if (effectiveMode === 'karaoke') {
+      consecutiveErrorsRef.current += 1;
+      const tooManyErrors = consecutiveErrorsRef.current >= 3;
       setEmbedError({
         videoId: vid,
         code,
         isLive: false,
         title: nowPlaying?.title || '',
-        autoSkipLeft: 5,
-        cancelled: false,
+        autoSkipLeft: tooManyErrors ? 0 : 5,
+        cancelled: tooManyErrors,
+        tooManyErrors,
       });
     } else if (effectiveMode === 'youtube_live') {
       setEmbedError({
@@ -952,12 +958,30 @@ export function TvPage() {
                       type="range"
                       min={0}
                       max={100}
-                      value={state.playerState.volume}
-                      onChange={(e) => sendPlayerCmd('volume', Number(e.target.value))}
+                      value={draftVolume ?? state.playerState.volume}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setDraftVolume(val);
+                        const now = Date.now();
+                        if (now - volumeThrottleRef.current >= 120) {
+                          volumeThrottleRef.current = now;
+                          sendPlayerCmd('volume', val);
+                        }
+                      }}
+                      onMouseUp={(e) => {
+                        const val = Number(e.currentTarget.value);
+                        setDraftVolume(null);
+                        sendPlayerCmd('volume', val);
+                      }}
+                      onTouchEnd={(e) => {
+                        const val = Number(e.currentTarget.value);
+                        setDraftVolume(null);
+                        sendPlayerCmd('volume', val);
+                      }}
                       style={{ flex: 1, accentColor: 'var(--champagne)' }}
                     />
                     <span className="tabular" style={{ width: 40, textAlign: 'right', fontSize: 'var(--text-sm)' }}>
-                      {state.playerState.volume}%
+                      {draftVolume ?? state.playerState.volume}%
                     </span>
                   </div>
 
@@ -1335,6 +1359,9 @@ export function TvPage() {
               onProgress={({ videoId, currentTime, duration, isLiveStream }) =>
                 emitTvProgress(videoId, currentTime, duration, isLiveStream)
               }
+              onPlaying={() => {
+                consecutiveErrorsRef.current = 0;
+              }}
               onError={handleYouTubeError}
             />
           ) : (
@@ -1437,6 +1464,7 @@ export function TvPage() {
         <div className="tv-root">
           <YouTubeStage
             videoId={nowPlaying.videoId}
+            songId={nowPlaying.id}
             isPlaying={state.playerState.isPlaying && !activityPausedForSiri}
             volume={state.playerState.volume}
             ducked={siriDucking || popupDucking || announceDucking || Boolean(activeSpin)}
@@ -1446,7 +1474,10 @@ export function TvPage() {
             onProgress={({ videoId, currentTime, duration, isLiveStream }) =>
               emitTvProgress(videoId, currentTime, duration, isLiveStream)
             }
-            onEnded={(vid) => emitTvSongEnded(vid)}
+            onPlaying={() => {
+              consecutiveErrorsRef.current = 0;
+            }}
+            onEnded={(vid, sid) => emitTvSongEnded(vid, sid)}
             onError={handleYouTubeError}
           />
 
@@ -1559,12 +1590,30 @@ export function TvPage() {
             >
               <div className="surface-panel" style={{ maxWidth: 480, textAlign: 'center' }}>
                 <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
-                  คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube
+                  {embedError.tooManyErrors
+                    ? 'พบคลิปเล่นไม่ได้ติดกัน 3 เพลง'
+                    : 'คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube'}
                 </h2>
                 <p style={{ color: 'var(--text-mist)', margin: '0 0 20px' }}>
-                  {nowPlaying.title}
+                  {embedError.tooManyErrors
+                    ? 'อาจเกิดจากเน็ตสะดุดหรือ YouTube ชะลอการโหลด — หยุดข้ามอัตโนมัติชั่วคราวเพื่อให้คุณเลือกเอง'
+                    : nowPlaying.title}
                 </p>
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  {embedError.tooManyErrors && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        consecutiveErrorsRef.current = 0;
+                        sendPlayerCmd('replay');
+                        setEmbedError(null);
+                      }}
+                    >
+                      <RotateCcw size={16} />
+                      ลองเล่นใหม่
+                    </button>
+                  )}
                   <a
                     href={`https://www.youtube.com/watch?v=${embedError.videoId}`}
                     target="_blank"
@@ -1576,6 +1625,7 @@ export function TvPage() {
                   <button
                     className="btn-primary"
                     onClick={() => {
+                      if (embedError.tooManyErrors) consecutiveErrorsRef.current = 0;
                       sendPlayerCmd('skip');
                       setEmbedError(null);
                     }}
