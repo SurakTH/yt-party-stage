@@ -2,6 +2,17 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.3.0] - 2026-12-16
+
+### Added
+- **Siri Voice Studio (Cross-OS TV-Synced TTS):** Host can now customize Thai Siri voice (`tv:voices` / `tv:voices-list` synced from `/tv` with automatic cross-OS fallback), speech rate (`0.60x–1.50x`), pitch (`0.60–1.40`), TTS volume (`10%–100%`), music ducking level (`0%–50%`), and intro chime toggle from both `/tv` and Mobile Host Settings, plus a **`ลองฟังบนจอ TV`** (`tv:test-voice`) button.
+- **Toggleable Up Next Banner (`TvUpNextBanner`):** Displays a compact corner card (`top-left` below the TV HUD) during the final `1–20s` of karaoke songs (`>= 40s`) to alert the next singer without obscuring lyrics, and can be toggled on/off in Host Settings.
+- **macOS Controller Parity (`macos/`):** Migrated macOS controller to Swift Package Manager (`PartyKaraokeCore` + `PartyKaraoke` + `PartyKaraokeTests` with 12 XCTest unit tests), added manual GitHub Releases **Update Checker** (Settings & App Menu), real-time YouTube API mode badge (`Official API` / `Scrape Guard`), and `macos-controller-tests` CI job.
+
+### Fixed
+- **TTS Ducking & Interruption Lifecycle (`siriVoice.js`, `TvPage.jsx`, `SettingsPanel.jsx`):** Fixed `testVoiceEvent` cleanup leaving `siriDucking` stuck on, added monotonic session tokens + `onCancel` handling + 1.5s countdown watchdog so cancelling/interrupting TTS always restores music volume cleanly, and flushed pending slider edits before `tv:test-voice`.
+- **Standalone Node.js Bundling on macOS (`build-macos.sh`):** Detects dynamically linked Homebrew Node binaries via `otool -L` and downloads/caches the SHA-256 verified official standalone `arm64` Node.js runtime (`v22.24.0`), plus post-sign execution verification.
+
 ## [2.2.1] - 2026-12-16
 
 ### Fixed
