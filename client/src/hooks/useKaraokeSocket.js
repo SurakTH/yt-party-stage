@@ -26,6 +26,8 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     isLiveStream: false,
   });
   const [seekCommand, setSeekCommand] = useState(null);
+  const [announceEvent, setAnnounceEvent] = useState(null);
+  const [reactionEvent, setReactionEvent] = useState(null);
 
   const clientId = useMemo(() => getOrCreateClientId(), []);
   const [singerName, setSingerNameState] = useState(
@@ -112,10 +114,32 @@ export function useKaraokeSocket({ isTv = false } = {}) {
       }
     });
 
+    socket.on('event:announce', (ev) => {
+      if (ev && typeof ev === 'object') {
+        setAnnounceEvent(ev);
+      }
+    });
+
+    socket.on('event:reaction', (ev) => {
+      if (ev && typeof ev === 'object') {
+        setReactionEvent(ev);
+      }
+    });
+
     return () => {
       socket.disconnect();
     };
   }, [isTv]);
+
+  // Sync party color theme across TV and all mobile devices
+  useEffect(() => {
+    const theme = state?.settings?.theme || 'newyear';
+    if (theme === 'newyear') {
+      delete document.documentElement.dataset.theme;
+    } else {
+      document.documentElement.dataset.theme = theme;
+    }
+  }, [state?.settings?.theme]);
 
   // Check localhost auto-unlock & verify stored PIN
   useEffect(() => {
@@ -316,6 +340,35 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     setTransitionEvent(null);
   }, []);
 
+  const clearAnnounceEvent = useCallback(() => {
+    setAnnounceEvent(null);
+  }, []);
+
+  const clearReactionEvent = useCallback(() => {
+    setReactionEvent(null);
+  }, []);
+
+  const sendAnnouncement = useCallback(
+    (message) => emitAck('tv:announce', { message, pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
+  const sendReaction = useCallback(
+    ({ emoji = '', sfx = '' } = {}) =>
+      emitAck('party:react', {
+        emoji,
+        sfx,
+        senderName: singerName.trim() || 'ไม่ระบุตัวตน',
+        clientId,
+      }),
+    [emitAck, singerName, clientId]
+  );
+
+  const clearHistory = useCallback(
+    () => emitAck('history:clear', { pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
   return {
     connected,
     state,
@@ -355,5 +408,12 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     emitTvProgress,
     playerProgress,
     seekCommand,
+    announceEvent,
+    clearAnnounceEvent,
+    reactionEvent,
+    clearReactionEvent,
+    sendAnnouncement,
+    sendReaction,
+    clearHistory,
   };
 }

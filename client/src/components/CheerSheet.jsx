@@ -1,0 +1,125 @@
+import { Flame, Sparkles, Volume2, X } from 'lucide-react';
+
+const EMOJIS = ['🔥', '👏', '❤️', '🎉', '🎤'];
+const SFX_ITEMS = [
+  { id: 'applause', label: '👏 ปรบมือ' },
+  { id: 'airhorn', label: '🎺 แตรปาร์ตี้' },
+  { id: 'firework', label: '🎆 พลุ' },
+  { id: 'cheer', label: '🎉 เฮ!' },
+];
+
+export function CheerSheet({ open, onClose, partySettings, onReact }) {
+  if (!open) return null;
+
+  const reactionsOn = partySettings?.reactionsEnabled !== false;
+  const soundboardOn = partySettings?.soundboardEnabled !== false;
+  const cooldownOn = partySettings?.reactionCooldownEnabled !== false;
+
+  return (
+    <div
+      className="schedule-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="ส่งรีแอคชั่นเชียร์สด"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <div className="schedule-modal-sheet" style={{ maxWidth: 440 }}>
+        <div className="schedule-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Flame size={18} color="var(--champagne)" />
+            <h3 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: 0 }}>
+              เชียร์สดขึ้นจอทีวี
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="btn-icon"
+            style={{ width: 36, height: 36 }}
+            onClick={onClose}
+            aria-label="ปิดหน้าต่าง"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="schedule-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {!reactionsOn && !soundboardOn && (
+            <p style={{ margin: 0, color: 'var(--text-mist)', textAlign: 'center', padding: '12px 0' }}>
+              Host ปิดรีแอคชั่นและเสียงเอฟเฟกต์ชั่วคราวอยู่
+            </p>
+          )}
+
+          {reactionsOn && (
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--text-mist)',
+                  marginBottom: 8,
+                }}
+              >
+                <Sparkles size={14} color="var(--champagne)" />
+                ส่งอีโมจิลอยขึ้นจอทีวี
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
+                {EMOJIS.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    className="btn-secondary"
+                    style={{ fontSize: '1.5rem', minHeight: 52, padding: 0 }}
+                    onClick={() => onReact?.({ emoji: em })}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {soundboardOn && (
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--text-mist)',
+                  marginBottom: 8,
+                }}
+              >
+                <Volume2 size={14} color="var(--champagne)" />
+                กดเสียงเอฟเฟกต์ออกลำโพงทีวี
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+                {SFX_ITEMS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="btn-secondary"
+                    style={{ minHeight: 44, fontSize: 'var(--text-sm)' }}
+                    onClick={() => onReact?.({ sfx: item.id })}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {cooldownOn && (reactionsOn || soundboardOn) && (
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-mist)', textAlign: 'center' }}>
+              เปิดกันสแปมอยู่: ส่งได้ 1 ครั้งทุก 3 วินาที
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -47,6 +47,8 @@ export function PlaybackSeekControls({
   nowPlaying,
   activeMedia,
   isLiveSlot = false,
+  compactJump = false,
+  showJump = true,
   progress,
   onSeekRelative,
   onSeekTo,
@@ -197,23 +199,25 @@ export function PlaybackSeekControls({
       </div>
 
       {/* Jump to Minute / Timestamp */}
-      <form onSubmit={handleJumpSubmit} style={{ display: 'flex', gap: 8 }}>
-        <input
-          className="field-input"
-          style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
-          placeholder="ข้ามไปนาที เช่น 15 หรือ 1:30"
-          value={jumpText}
-          onChange={(e) => setJumpText(e.target.value)}
-          aria-label="ข้ามไปนาทีที่ต้องการ"
-        />
-        <button
-          type="submit"
-          className="btn-secondary"
-          style={{ minHeight: 40, padding: '6px 14px', flexShrink: 0, fontSize: 'var(--text-sm)' }}
-        >
-          ไปเลย
-        </button>
-      </form>
+      {(!compactJump || showJump) && (
+        <form onSubmit={handleJumpSubmit} style={{ display: 'flex', gap: 8 }}>
+          <input
+            className="field-input"
+            style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+            placeholder="ข้ามไปนาที เช่น 15 หรือ 1:30"
+            value={jumpText}
+            onChange={(e) => setJumpText(e.target.value)}
+            aria-label="ข้ามไปนาทีที่ต้องการ"
+          />
+          <button
+            type="submit"
+            className="btn-secondary"
+            style={{ minHeight: 40, padding: '6px 14px', flexShrink: 0, fontSize: 'var(--text-sm)' }}
+          >
+            ไปเลย
+          </button>
+        </form>
+      )}
     </div>
   );
 }

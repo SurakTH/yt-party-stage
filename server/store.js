@@ -144,6 +144,7 @@ export function createDefaultState() {
     queues: {
       freeplay: [],
     },
+    history: [],
     nowPlaying: null,
     playerState: {
       isPlaying: false,
@@ -174,6 +175,12 @@ export function createDefaultState() {
       freeplayShowSongPopup: true,
       lobbyBg: '/assets/ny-stage-backdrop.jpg',
       lobbyFireworks: true,
+      theme: 'newyear',
+      party: {
+        reactionsEnabled: true,
+        soundboardEnabled: true,
+        reactionCooldownEnabled: true,
+      },
       voice: {
         enabled: true,
         announceWarnings: true,
@@ -212,8 +219,14 @@ export class StateStore {
         queues = { freeplay: parsed.queue };
       }
 
+      const validThemes = new Set(['newyear', 'neon', 'cozy']);
+      const loadedTheme = validThemes.has(parsed.settings?.theme)
+        ? parsed.settings.theme
+        : defaults.settings.theme;
+
       return {
         queues,
+        history: Array.isArray(parsed.history) ? parsed.history.slice(0, 50) : [],
         nowPlaying: parsed.nowPlaying || null,
         playerState: {
           ...defaults.playerState,
@@ -240,6 +253,11 @@ export class StateStore {
         settings: {
           ...defaults.settings,
           ...(parsed.settings || {}),
+          theme: loadedTheme,
+          party: {
+            ...defaults.settings.party,
+            ...(parsed.settings?.party || {}),
+          },
           voice: {
             ...defaults.settings.voice,
             ...(parsed.settings?.voice || {}),

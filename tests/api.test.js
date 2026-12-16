@@ -540,3 +540,114 @@ test('Seek controls (Host-only, zero playbackNonce bump), tv:progress broadcast,
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Party v2 features: tv:announce (Host-only), party:react (toggles + cooldown), history[], and theme sync', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-v2-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: false,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const tv = createClient(baseUrl, { transports: ['websocket'] });
+  const guest = createClient(baseUrl, { transports: ['websocket'] });
+
+  try {
+    await Promise.all([
+      new Promise((r) => tv.on('connect', r)),
+      new Promise((r) => guest.on('connect', r)),
+    ]);
+    tv.emit('tv:register');
+    await new Promise((r) => setTimeout(r, 40));
+
+    // 1. history[] records played songs automatically, and Host can clear it
+    await emitWithAck(guest, 'queue:add', {
+      videoId: 'dQw4w9WgXcQ',
+      title: 'History Song 1',
+      singerName: 'พีท',
+      clientId: 'g1',
+    });
+    assert.equal(srv.store.state.history.length, 1);
+    assert.equal(srv.store.state.history[0].title, 'History Song 1');
+
+    const badClearHist = await emitWithAck(guest, 'history:clear', {});
+    assert.equal(badClearHist.ok, false);
+    const okClearHist = await emitWithAck(guest, 'history:clear', { pin: '1234' });
+    assert.equal(okClearHist.ok, true);
+    assert.equal(srv.store.state.history.length, 0);
+
+    // 2. tv:announce is Host-only and emits event:announce to TV
+    const badAnnounce = await emitWithAck(guest, 'tv:announce', { message: 'Hi!' });
+    assert.equal(badAnnounce.ok, false);
+
+    const announcements = [];
+    tv.on('event:announce', (ev) => announcements.push(ev));
+    const okAnnounce = await emitWithAck(guest, 'tv:announce', {
+      pin: '1234',
+      message: 'หมูกระทะสุกแล้ว!',
+    });
+    assert.equal(okAnnounce.ok, true);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(announcements.length, 1);
+    assert.equal(announcements[0].message, 'หมูกระทะสุกแล้ว!');
+
+    // 3. party:react respects cooldown toggle and reactionsEnabled/soundboardEnabled toggles
+    const reactions = [];
+    tv.on('event:reaction', (ev) => reactions.push(ev));
+
+    const r1 = await emitWithAck(guest, 'party:react', {
+      emoji: '🔥',
+      senderName: 'พีท',
+      clientId: 'g1',
+    });
+    assert.equal(r1.ok, true);
+
+    // Rapid second reaction within 3s is blocked while reactionCooldownEnabled is true
+    const r2Blocked = await emitWithAck(guest, 'party:react', {
+      emoji: '👏',
+      senderName: 'พีท',
+      clientId: 'g1',
+    });
+    assert.equal(r2Blocked.ok, false);
+
+    // Turn OFF cooldown -> rapid reaction succeeds immediately!
+    await emitWithAck(guest, 'settings:update', {
+      pin: '1234',
+      party: { reactionCooldownEnabled: false },
+    });
+    const r3Ok = await emitWithAck(guest, 'party:react', {
+      sfx: 'applause',
+      senderName: 'พีท',
+      clientId: 'g1',
+    });
+    assert.equal(r3Ok.ok, true);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(reactions.length, 2);
+
+    // Disable reactions -> emoji rejected
+    await emitWithAck(guest, 'settings:update', {
+      pin: '1234',
+      party: { reactionsEnabled: false },
+    });
+    const r4Blocked = await emitWithAck(guest, 'party:react', {
+      emoji: '❤️',
+      clientId: 'g1',
+    });
+    assert.equal(r4Blocked.ok, false);
+
+    // 4. theme validation
+    await emitWithAck(guest, 'settings:update', { pin: '1234', theme: 'neon' });
+    assert.equal(srv.store.state.settings.theme, 'neon');
+    await emitWithAck(guest, 'settings:update', { pin: '1234', theme: 'invalid-theme' });
+    assert.equal(srv.store.state.settings.theme, 'neon');
+  } finally {
+    tv.disconnect();
+    guest.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

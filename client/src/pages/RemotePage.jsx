@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Clock,
+  Flame,
+  History,
   ListMusic,
   Lock,
-  Mic2,
+  Megaphone,
   Pause,
   Play,
+  Plus,
   QrCode,
   RotateCcw,
   Search,
@@ -20,6 +24,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { ActivitySelector } from '../components/ActivitySelector.jsx';
+import { AnnounceModal } from '../components/AnnounceModal.jsx';
+import { CheerSheet } from '../components/CheerSheet.jsx';
 import { PlaybackSeekControls } from '../components/PlaybackSeekControls.jsx';
 import { SchedulePanel } from '../components/SchedulePanel.jsx';
 import { SettingsPanel } from '../components/SettingsPanel.jsx';
@@ -67,9 +73,13 @@ export function RemotePage({ defaultTab = 'search' }) {
     updateSettings,
     triggerTestCountdown,
     playerProgress,
+    sendAnnouncement,
+    sendReaction,
+    clearHistory,
   } = useKaraokeSocket({ isTv: false });
 
   const [tab, setTab] = useState(defaultTab);
+  const [queueSubTab, setQueueSubTab] = useState('queue');
   const [hostSubTab, setHostSubTab] = useState('player');
   const [selectedQueueKey, setSelectedQueueKey] = useState('freeplay');
   const prevActiveKeyRef = useRef(null);
@@ -81,10 +91,22 @@ export function RemotePage({ defaultTab = 'search' }) {
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [showCheer, setShowCheer] = useState(false);
+  const [showAnnounce, setShowAnnounce] = useState(false);
+  const [showJump, setShowJump] = useState(false);
+  const [duplicateConfirm, setDuplicateConfirm] = useState(null);
 
   const activeQueueKey = state?.activeQueueKey || 'freeplay';
   const queues = state?.queues || { freeplay: [] };
   const selectedQueue = queues[selectedQueueKey] || [];
+  const history = state?.history || [];
+  const partyCfg = state?.settings?.party || {
+    reactionsEnabled: true,
+    soundboardEnabled: true,
+    reactionCooldownEnabled: true,
+  };
+  const cheerAvailable =
+    partyCfg.reactionsEnabled !== false || partyCfg.soundboardEnabled !== false;
   const nowPlaying = state?.nowPlaying || null;
   const activeSlot = scheduleState?.activeSlot || null;
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
@@ -140,7 +162,7 @@ export function RemotePage({ defaultTab = 'search' }) {
     setShowWelcomeName(false);
   };
 
-  const handleAdd = async (video, siriMessage = '') => {
+  const commitAdd = async (video, siriMessage = '') => {
     const res = await addSong(video, selectedQueueKey, siriMessage);
     if (res?.ok) {
       const targetName =
@@ -150,6 +172,17 @@ export function RemotePage({ defaultTab = 'search' }) {
       showToast(`เพิ่ม "${video.title.slice(0, 24)}..." ลงใน ${targetName} แล้ว`);
     }
     return res;
+  };
+
+  const handleAdd = async (video, siriMessage = '') => {
+    const inQueue = selectedQueue.some((s) => s.videoId === video.videoId);
+    const isPlayingSame =
+      selectedQueueKey === activeQueueKey && nowPlaying?.videoId === video.videoId;
+    if (inQueue || isPlayingSame) {
+      setDuplicateConfirm({ video, siriMessage });
+      return { ok: false, duplicatePrompt: true };
+    }
+    return commitAdd(video, siriMessage);
   };
 
   const handlePinSubmit = async (e) => {
@@ -262,6 +295,17 @@ export function RemotePage({ defaultTab = 'search' }) {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {!activeControlMedia && cheerAvailable && (
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ width: 38, height: 38 }}
+                title="เชียร์สดขึ้นจอทีวี"
+                onClick={() => setShowCheer(true)}
+              >
+                <Flame size={16} color="var(--champagne)" />
+              </button>
+            )}
             <button
               type="button"
               className="btn-secondary"
@@ -374,150 +418,247 @@ export function RemotePage({ defaultTab = 'search' }) {
           />
         )}
 
-        {/* Tab 2: Queue & Schedule (4-way reorder enabled for ALL guests!) */}
+        {/* Tab 2: Queue, History & Tonight's Schedule (Clean 3-Pill Switch) */}
         {tab === 'queue' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <section className="surface-panel" style={{ padding: 14 }}>
-              <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 10px' }}>
-                คิว: {selectedSlotLabel} ({selectedQueue.length})
-              </h2>
-              {selectedQueue.length === 0 ? (
-                <p style={{ margin: 0, color: 'var(--text-mist)' }}>
-                  ยังไม่มีเพลงในคิวนี้ — เลือกเพิ่มเพลงจากแท็บ "เลือกเพลง" ได้เลย
-                </p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  {selectedQueue.map((song, idx) => {
-                    const canDelete = isHostUnlocked || song.clientId === clientId;
-                    return (
-                      <div
-                        key={song.id}
-                        className={idx > 0 ? 'divider-row' : ''}
-                        style={{ padding: '12px 0' }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span
-                            className="tabular"
-                            style={{ width: 24, color: 'var(--champagne)', fontWeight: 700, flexShrink: 0 }}
-                          >
-                            {idx + 1}
-                          </span>
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div
-                              style={{
-                                fontWeight: 600,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div
+              className="segmented"
+              role="tablist"
+              aria-label="มุมมองคิวเพลง"
+              style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={queueSubTab === 'queue'}
+                className={`segmented-btn ${queueSubTab === 'queue' ? 'active-gold' : ''}`}
+                style={{ padding: '7px 6px' }}
+                onClick={() => setQueueSubTab('queue')}
+              >
+                คิวถัดไป ({selectedQueue.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={queueSubTab === 'history'}
+                className={`segmented-btn ${queueSubTab === 'history' ? 'active-gold' : ''}`}
+                style={{ padding: '7px 6px' }}
+                onClick={() => setQueueSubTab('history')}
+              >
+                ประวัติ ({history.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={queueSubTab === 'schedule'}
+                className={`segmented-btn ${queueSubTab === 'schedule' ? 'active-gold' : ''}`}
+                style={{ padding: '7px 6px' }}
+                onClick={() => setQueueSubTab('schedule')}
+              >
+                ตารางคืนนี้
+              </button>
+            </div>
+
+            {queueSubTab === 'queue' && (
+              <section className="surface-panel" style={{ padding: 14 }}>
+                <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 10px' }}>
+                  คิว: {selectedSlotLabel} ({selectedQueue.length})
+                </h2>
+                {selectedQueue.length === 0 ? (
+                  <p style={{ margin: 0, color: 'var(--text-mist)' }}>
+                    ยังไม่มีเพลงในคิวนี้ — เลือกเพิ่มเพลงจากแท็บ "เลือกเพลง" ได้เลย
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {selectedQueue.map((song, idx) => {
+                      const canDelete = isHostUnlocked || song.clientId === clientId;
+                      return (
+                        <div
+                          key={song.id}
+                          className={idx > 0 ? 'divider-row' : ''}
+                          style={{ padding: '12px 0' }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <span
+                              className="tabular"
+                              style={{ width: 24, color: 'var(--champagne)', fontWeight: 700, flexShrink: 0 }}
                             >
-                              {song.title}
-                            </div>
-                            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
-                              {song.singerName}
-                              {song.durationText ? ` • ${song.durationText}` : ''}
-                            </div>
-                            {song.siriMessage && (
+                              {idx + 1}
+                            </span>
+                            <div style={{ minWidth: 0, flex: 1 }}>
                               <div
                                 style={{
-                                  fontSize: '0.75rem',
-                                  color: 'var(--champagne)',
+                                  fontWeight: 600,
                                   whiteSpace: 'nowrap',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
-                                  marginTop: 2,
                                 }}
                               >
-                                ฝากสิริ: "{song.siriMessage}"
+                                {song.title}
                               </div>
+                              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+                                {song.singerName}
+                                {song.durationText ? ` • ${song.durationText}` : ''}
+                              </div>
+                              {song.siriMessage && (
+                                <div
+                                  style={{
+                                    fontSize: '0.75rem',
+                                    color: 'var(--champagne)',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  ฝากสิริ: "{song.siriMessage}"
+                                </div>
+                              )}
+                            </div>
+                            {canDelete && (
+                              <button
+                                className="btn-icon"
+                                style={{ width: 36, height: 36, flexShrink: 0 }}
+                                title="ลบเพลง"
+                                onClick={() => removeSong(song.id, selectedQueueKey)}
+                              >
+                                <Trash2 size={15} color="var(--crimson)" />
+                              </button>
                             )}
                           </div>
-                          {canDelete && (
+
+                          {/* 4-Way Queue Controls for EVERYONE (No PIN required) */}
+                          <div
+                            className="queue-actions-row"
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(4, 1fr)',
+                              gap: 6,
+                            }}
+                          >
                             <button
-                              className="btn-icon"
-                              style={{ width: 36, height: 36, flexShrink: 0 }}
-                              title="ลบเพลง"
-                              onClick={() => removeSong(song.id, selectedQueueKey)}
+                              type="button"
+                              className="queue-action-btn"
+                              style={{ justifyContent: 'center' }}
+                              disabled={idx === 0}
+                              onClick={() => playNext(song.id, selectedQueueKey)}
                             >
-                              <Trash2 size={15} color="var(--crimson)" />
+                              ลัดคิว
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              className="queue-action-btn"
+                              style={{ justifyContent: 'center' }}
+                              disabled={idx === 0}
+                              onClick={() => reorderQueue(idx, idx - 1, selectedQueueKey)}
+                            >
+                              <ArrowUp size={13} />
+                              ขึ้น
+                            </button>
+                            <button
+                              type="button"
+                              className="queue-action-btn"
+                              style={{ justifyContent: 'center' }}
+                              disabled={idx === selectedQueue.length - 1}
+                              onClick={() => reorderQueue(idx, idx + 1, selectedQueueKey)}
+                            >
+                              <ArrowDown size={13} />
+                              ลง
+                            </button>
+                            <button
+                              type="button"
+                              className="queue-action-btn"
+                              style={{ justifyContent: 'center' }}
+                              disabled={idx === selectedQueue.length - 1}
+                              onClick={() => moveToBottom(song.id, selectedQueueKey)}
+                            >
+                              ท้ายคิว
+                            </button>
+                          </div>
                         </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
 
-                        {/* 4-Way Queue Controls for EVERYONE (No PIN required) */}
-                        <div
-                          className="queue-actions-row"
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(4, 1fr)',
-                            gap: 6,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className="queue-action-btn"
-                            style={{ justifyContent: 'center' }}
-                            disabled={idx === 0}
-                            onClick={() => playNext(song.id, selectedQueueKey)}
-                          >
-                            ลัดคิว
-                          </button>
-                          <button
-                            type="button"
-                            className="queue-action-btn"
-                            style={{ justifyContent: 'center' }}
-                            disabled={idx === 0}
-                            onClick={() => reorderQueue(idx, idx - 1, selectedQueueKey)}
-                          >
-                            <ArrowUp size={13} />
-                            ขึ้น
-                          </button>
-                          <button
-                            type="button"
-                            className="queue-action-btn"
-                            style={{ justifyContent: 'center' }}
-                            disabled={idx === selectedQueue.length - 1}
-                            onClick={() => reorderQueue(idx, idx + 1, selectedQueueKey)}
-                          >
-                            <ArrowDown size={13} />
-                            ลง
-                          </button>
-                          <button
-                            type="button"
-                            className="queue-action-btn"
-                            style={{ justifyContent: 'center' }}
-                            disabled={idx === selectedQueue.length - 1}
-                            onClick={() => moveToBottom(song.id, selectedQueueKey)}
-                          >
-                            ท้ายคิว
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+            {queueSubTab === 'history' && (
+              <section className="surface-panel" style={{ padding: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <History size={18} color="var(--champagne)" />
+                    เพลงที่ร้องไปแล้ว ({history.length})
+                  </h2>
+                  {isHostUnlocked && history.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      style={{ minHeight: 34, padding: '4px 10px', fontSize: '0.8rem' }}
+                      onClick={() => clearHistory()}
+                    >
+                      ล้างประวัติ
+                    </button>
+                  )}
                 </div>
-              )}
-            </section>
 
-            <details className="surface-panel" style={{ padding: 14 }}>
-              <summary
-                className="font-display"
-                style={{
-                  fontSize: 'var(--text-body)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  listStyle: 'none',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <span>ตารางกิจกรรมคืนนี้ ({(state?.schedule || []).length})</span>
-                <span style={{ fontSize: 'var(--text-sm)', color: 'var(--champagne)' }}>
-                  แตะเพื่อดู
-                </span>
-              </summary>
-              <div style={{ marginTop: 10 }}>
+                {history.length === 0 ? (
+                  <p style={{ margin: 0, color: 'var(--text-mist)' }}>
+                    ยังไม่มีประวัติเพลงที่เล่นในคืนนี้
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {history.map((item, idx) => (
+                      <div
+                        key={`${item.id}-${idx}`}
+                        className={idx > 0 ? 'divider-row' : ''}
+                        style={{ padding: '10px 0', display: 'flex', alignItems: 'center', gap: 10 }}
+                      >
+                        <img
+                          src={item.thumbnail}
+                          alt=""
+                          width={60}
+                          height={40}
+                          style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              fontWeight: 600,
+                              fontSize: 'var(--text-sm)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {item.title}
+                          </div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)' }}>
+                            {item.singerName}
+                            {item.durationText ? ` • ${item.durationText}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          style={{ minHeight: 36, padding: '5px 10px', fontSize: '0.8rem', flexShrink: 0 }}
+                          onClick={() => commitAdd(item, '')}
+                        >
+                          <Plus size={14} />
+                          ร้องอีก
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {queueSubTab === 'schedule' && (
+              <section className="surface-panel" style={{ padding: 14 }}>
+                <h2 className="font-display" style={{ fontSize: 'var(--text-lg)', margin: '0 0 10px' }}>
+                  ตารางกิจกรรมคืนนี้ ({(state?.schedule || []).length})
+                </h2>
                 {!scheduleState?.enabled ? (
                   <p style={{ margin: 0, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>
                     ตอนนี้เปิดเพลงอิสระ (ยังไม่ได้เปิดตารางเวลา) แต่คุณยังแตะแถบด้านบนเพื่อจองเพลงล่วงหน้าได้
@@ -530,7 +671,7 @@ export function RemotePage({ defaultTab = 'search' }) {
                         <div
                           key={slot.id}
                           className={idx > 0 ? 'divider-row' : ''}
-                          style={{ padding: '8px 0', display: 'flex', justifyContent: 'space-between', gap: 8 }}
+                          style={{ padding: '9px 0', display: 'flex', justifyContent: 'space-between', gap: 8 }}
                         >
                           <span style={{ color: isCurrent ? 'var(--champagne-bright)' : 'var(--text-ivory)', fontWeight: isCurrent ? 700 : 400 }}>
                             {slot.title}
@@ -543,8 +684,8 @@ export function RemotePage({ defaultTab = 'search' }) {
                     })}
                   </div>
                 )}
-              </div>
-            </details>
+              </section>
+            )}
           </div>
         )}
 
@@ -687,28 +828,60 @@ export function RemotePage({ defaultTab = 'search' }) {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  className={state?.playerState?.showQrOnTv ? 'btn-primary' : 'btn-secondary'}
-                  style={{ width: '100%' }}
-                  onClick={() => sendPlayerCmd('toggle-qr')}
-                >
-                  <QrCode size={18} />
-                  {state?.playerState?.showQrOnTv
-                    ? 'ซ่อน QR Code บนจอทีวี'
-                    : 'แสดง QR Code บนจอทีวี'}
-                </button>
-
                 <PlaybackSeekControls
                   nowPlaying={nowPlaying}
                   activeMedia={activeControlMedia}
                   isLiveSlot={Boolean(activeControlMedia?.isLiveSlot)}
+                  compactJump={true}
+                  showJump={showJump}
                   progress={playerProgress}
                   onSeekRelative={(delta) => sendPlayerCmd('seek-relative', delta)}
                   onSeekTo={(sec) => sendPlayerCmd('seek-to', sec)}
                   onSeekLive={() => sendPlayerCmd('seek-live')}
                   showToast={showToast}
                 />
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns:
+                      activeControlMedia && !playerProgress?.isLiveStream
+                        ? 'repeat(3, 1fr)'
+                        : 'repeat(2, 1fr)',
+                    gap: 8,
+                    marginTop: 12,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={state?.playerState?.showQrOnTv ? 'btn-primary' : 'btn-secondary'}
+                    style={{ minHeight: 40, padding: '6px 8px', fontSize: '0.8rem' }}
+                    onClick={() => sendPlayerCmd('toggle-qr')}
+                  >
+                    <QrCode size={15} />
+                    {state?.playerState?.showQrOnTv ? 'ซ่อน QR' : 'QR ทีวี'}
+                  </button>
+                  {activeControlMedia && !playerProgress?.isLiveStream && (
+                    <button
+                      type="button"
+                      className={showJump ? 'btn-primary' : 'btn-secondary'}
+                      style={{ minHeight: 40, padding: '6px 8px', fontSize: '0.8rem' }}
+                      onClick={() => setShowJump((v) => !v)}
+                    >
+                      <Clock size={15} />
+                      ข้ามนาที
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ minHeight: 40, padding: '6px 8px', fontSize: '0.8rem' }}
+                    onClick={() => setShowAnnounce(true)}
+                  >
+                    <Megaphone size={15} color="var(--champagne)" />
+                    ประกาศสิริ
+                  </button>
+                </div>
               </section>
             )}
 
@@ -769,46 +942,113 @@ export function RemotePage({ defaultTab = 'search' }) {
               </div>
             </div>
 
-            {isHostUnlocked ? (
-              <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              {cheerAvailable && (
                 <button
                   className="btn-icon"
                   style={{ width: 36, height: 36 }}
-                  onClick={() =>
-                    sendPlayerCmd(state?.playerState?.isPlaying ? 'pause' : 'play')
-                  }
-                  aria-label="เล่นหรือหยุด"
+                  onClick={() => setShowCheer(true)}
+                  aria-label="เชียร์สดขึ้นจอทีวี"
                 >
-                  {state?.playerState?.isPlaying ? <Pause size={15} /> : <Play size={15} />}
+                  <Flame size={15} color="var(--champagne)" />
                 </button>
-                {effectiveMode !== 'youtube_live' && (
+              )}
+              {isHostUnlocked && (
+                <>
                   <button
                     className="btn-icon"
                     style={{ width: 36, height: 36 }}
-                    onClick={() => sendPlayerCmd('skip')}
-                    aria-label="ข้ามเพลง"
+                    onClick={() =>
+                      sendPlayerCmd(state?.playerState?.isPlaying ? 'pause' : 'play')
+                    }
+                    aria-label="เล่นหรือหยุด"
                   >
-                    <SkipForward size={15} />
+                    {state?.playerState?.isPlaying ? <Pause size={15} /> : <Play size={15} />}
                   </button>
-                )}
-                <button
-                  className="btn-icon"
-                  style={{ width: 36, height: 36 }}
-                  onClick={() => sendPlayerCmd('toggle-qr')}
-                  aria-label="เปิดปิด QR บนทีวี"
-                >
-                  <QrCode
-                    size={15}
-                    color={state?.playerState?.showQrOnTv ? 'var(--champagne)' : undefined}
-                  />
-                </button>
-              </div>
-            ) : (
-              <Mic2 size={16} color="var(--champagne)" style={{ flexShrink: 0 }} />
-            )}
+                  {effectiveMode !== 'youtube_live' && (
+                    <button
+                      className="btn-icon"
+                      style={{ width: 36, height: 36 }}
+                      onClick={() => sendPlayerCmd('skip')}
+                      aria-label="ข้ามเพลง"
+                    >
+                      <SkipForward size={15} />
+                    </button>
+                  )}
+                  <button
+                    className="btn-icon"
+                    style={{ width: 36, height: 36 }}
+                    onClick={() => sendPlayerCmd('toggle-qr')}
+                    aria-label="เปิดปิด QR บนทีวี"
+                  >
+                    <QrCode
+                      size={15}
+                      color={state?.playerState?.showQrOnTv ? 'var(--champagne)' : undefined}
+                    />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
+
+      {/* Duplicate Song Confirm Modal */}
+      {duplicateConfirm && (
+        <div
+          className="schedule-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ยืนยันเพิ่มเพลงซ้ำ"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDuplicateConfirm(null);
+          }}
+        >
+          <div className="schedule-modal-sheet" style={{ maxWidth: 400, padding: 20 }}>
+            <h3 className="font-display" style={{ fontSize: '1.15rem', margin: '0 0 8px' }}>
+              เพลงนี้อยู่ในคิวแล้ว!
+            </h3>
+            <p style={{ margin: '0 0 16px', fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+              "{duplicateConfirm.video.title}" กำลังเล่นหรืออยู่ในคิวแล้ว ต้องการเพิ่มซ้ำอีกรอบไหม?
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ flex: 1 }}
+                onClick={async () => {
+                  const pending = duplicateConfirm;
+                  setDuplicateConfirm(null);
+                  await commitAdd(pending.video, pending.siriMessage);
+                }}
+              >
+                เพิ่มซ้ำเลย
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setDuplicateConfirm(null)}
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <CheerSheet
+        open={showCheer}
+        onClose={() => setShowCheer(false)}
+        partySettings={partyCfg}
+        onReact={(payload) => sendReaction(payload)}
+      />
+
+      <AnnounceModal
+        open={showAnnounce}
+        onClose={() => setShowAnnounce(false)}
+        onSend={sendAnnouncement}
+        showToast={showToast}
+      />
 
       {/* Bottom Tab Bar */}
       <nav className="remote-tabbar" aria-label="เมนูหลักมือถือ">

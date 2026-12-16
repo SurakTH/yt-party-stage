@@ -68,6 +68,9 @@ karaoke/
 | `tv:song-ended` | TV | แจ้งเมื่อเพลงจบ (ปลดล็อก `waitingForSongEnd` หรือดันเพลงถัดไปในคิว) |
 | `tv:song-error` | TV | บันทึก Error Code จาก YouTube IFrame (เช่น Error 101/150) |
 | `tv:test-countdown` | Host | สั่งทดสอบนับถอยหลัง 10 วินาทีกลางจอ TV |
+| `tv:announce` | Host | ส่งข้อความประกาศด่วน (`message`) ขึ้นจอ TV พร้อมหรี่เสียงเพลง + สิริอ่าน |
+| `party:react` | ทุกคน | ส่งอีโมจิเชียร์ (`🔥 👏 ❤️ 🎉 🎤`) และ/หรือเสียงเอฟเฟกต์ (`applause`, `airhorn`, `firework`, `cheer`) |
+| `history:clear` | Host | ล้างประวัติเพลงที่เล่นไปแล้วในคืนนี้ |
 | `queue:add` | ทุกคน | เพิ่มเพลงเข้าคิว (`queueKey` ปัจจุบันหรือจองล่วงหน้าในกิจกรรมอื่น) |
 | `queue:remove` | เจ้าของ / Host | ลบเพลง (แขกลบได้เฉพาะ `clientId` ตัวเอง) |
 | `queue:reorder` | ทุกคน | ย้ายลำดับเพลงในคิว (`fromIndex`, `toIndex`, `queueKey`) |
@@ -93,6 +96,8 @@ karaoke/
 | `player:progress` | ส่ง `{ videoId, currentTime, duration, isLiveStream }` ไปยังหน้าควบคุม (ไม่แตะ `state:update`) |
 | `player:seek` | ส่งคำสั่ง `{ nonce, type: 'relative' \| 'absolute' \| 'live', value, videoId }` ไปยัง `YouTubeStage` โดยไม่รีโหลดคลิป |
 | `event:test-countdown` | สั่งจอ TV เริ่มการทดสอบนับถอยหลัง 10 วินาที |
+| `event:announce` | ส่งข้อความประกาศด่วนจาก Host (`{ id, message, at }`) ไปยังจอ TV |
+| `event:reaction` | ส่งอีโมจิเชียร์และ/หรือเสียงเอฟเฟกต์ไปยังจอ TV |
 
 ---
 

@@ -1,7 +1,26 @@
 import { useEffect, useState } from 'react';
-import { BellRing, Check, Copy, Image as ImageIcon, RotateCcw, ShieldCheck, Sparkles, Upload, Volume2, Wifi } from 'lucide-react';
+import {
+  BellRing,
+  Check,
+  ChevronDown,
+  Copy,
+  Flame,
+  Palette,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  Volume2,
+  Wifi,
+} from 'lucide-react';
 import { QrCodeBox } from './QrCodeBox.jsx';
 import { speakThai } from '../utils/siriVoice.js';
+
+const THEMES = [
+  { id: 'newyear', label: '🎆 ปีใหม่ทอง' },
+  { id: 'neon', label: '⚡ Neon Club' },
+  { id: 'cozy', label: '🎂 วันเกิดอบอุ่น' },
+];
 
 export function SettingsPanel({
   state,
@@ -34,6 +53,12 @@ export function SettingsPanel({
     announceWarnings: true,
     announceCountdown10: true,
   };
+  const party = state?.settings?.party || {
+    reactionsEnabled: true,
+    soundboardEnabled: true,
+    reactionCooldownEnabled: true,
+  };
+  const currentTheme = state?.settings?.theme || 'newyear';
   const joinUrl = state?.network?.activeUrl || window.location.origin;
 
   const copyLink = () => {
@@ -48,6 +73,15 @@ export function SettingsPanel({
       voice: {
         ...voice,
         [key]: !voice[key],
+      },
+    });
+  };
+
+  const toggleParty = (key) => {
+    updateSettings({
+      party: {
+        ...party,
+        [key]: !party[key],
       },
     });
   };
@@ -90,290 +124,337 @@ export function SettingsPanel({
   const freeplayShowSongPopup = state?.settings?.freeplayShowSongPopup !== false;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Thai Siri Voice Alerts */}
-      <div className="surface-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-            <Volume2 size={18} color="var(--champagne)" />
-            เสียงสิริแจ้งเตือนบนจอทีวี
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {/* 1. Theme & Lobby Backdrop */}
+      <details className="accordion-card" open>
+        <summary className="accordion-summary">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Palette size={18} color="var(--champagne)" />
+            ธีมสีปาร์ตี้ &amp; พื้นหลังหน้าพัก
+          </span>
+          <ChevronDown size={17} color="var(--text-mist)" />
+        </summary>
+        <div className="accordion-body">
+          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+            เลือกธีมสี (เปลี่ยนพร้อมกันทั้งจอ TV และมือถือทุกเครื่อง):
           </div>
-          <button
-            type="button"
-            className={voice.enabled ? 'btn-primary' : 'btn-secondary'}
-            style={{ minHeight: 38, padding: '6px 14px', fontSize: 'var(--text-sm)' }}
-            onClick={() => toggleVoice('enabled')}
-          >
-            {voice.enabled ? 'เปิดอยู่' : 'ปิดอยู่'}
-          </button>
-        </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={currentTheme === t.id ? 'btn-primary' : 'btn-secondary'}
+                style={{ minHeight: 40, padding: '6px 6px', fontSize: '0.8rem' }}
+                onClick={() => updateSettings({ theme: t.id })}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, opacity: voice.enabled ? 1 : 0.45 }}>
-          <VoiceRow
-            label="เตือนก่อนเปลี่ยนกิจกรรม (5 นาที / 1 นาที)"
-            checked={voice.announceWarnings}
-            onToggle={() => toggleVoice('announceWarnings')}
-          />
-          <VoiceRow
-            label="นับถอยหลัง 10 วิสุดท้าย + ประกาศเริ่มกิจกรรมใหม่"
-            checked={voice.announceCountdown10}
-            onToggle={() => toggleVoice('announceCountdown10')}
-          />
-          <VoiceRow
-            label="ป๊อปอัปน่ารัก + เสียงสิริ + หรี่เสียง (โหมดเล่นอิสระ)"
-            checked={freeplayShowSongPopup}
-            onToggle={() => updateSettings({ freeplayShowSongPopup: !freeplayShowSongPopup })}
-          />
-        </div>
-
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() =>
-              speakThai('สวัสดีปีใหม่ 2027 ค่ะ อีกสักครู่จะเข้าสู่ช่วงเคาน์ดาวน์ดูพลุแล้วนะคะ', {
-                chime: 'notice',
-              })
-            }
-          >
-            <BellRing size={16} color="var(--champagne)" />
-            ลองฟังเสียงสิริ (เครื่องนี้)
-          </button>
-          {triggerTestCountdown && (
+          <div className="divider-row" style={{ paddingTop: 10, fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+            พื้นหลังหน้าจอพัก (ตอนยังไม่มีคิว):
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
             <button
               type="button"
-              className="btn-primary"
-              onClick={() => triggerTestCountdown('เคาน์ดาวน์ดูพลุ 2027')}
+              className={currentLobbyBg === '/assets/ny-stage-backdrop.jpg' ? 'btn-primary' : 'btn-secondary'}
+              style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+              onClick={() => updateSettings({ lobbyBg: '/assets/ny-stage-backdrop.jpg' })}
             >
-              <Sparkles size={16} />
-              ทดสอบนับถอยหลัง 10 วิกลางจอ
+              พลุปีใหม่
             </button>
-          )}
-        </div>
-      </div>
+            <button
+              type="button"
+              className={currentLobbyBg === '/assets/ny-countdown-backdrop.jpg' ? 'btn-primary' : 'btn-secondary'}
+              style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+              onClick={() => updateSettings({ lobbyBg: '/assets/ny-countdown-backdrop.jpg' })}
+            >
+              ประกายแชมเปญ
+            </button>
+            <button
+              type="button"
+              className={currentLobbyBg === 'gradient' ? 'btn-primary' : 'btn-secondary'}
+              style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
+              onClick={() => updateSettings({ lobbyBg: 'gradient' })}
+            >
+              พื้นสีเข้มเรียบ
+            </button>
+          </div>
 
-      {/* Custom Lobby Background */}
-      <div className="surface-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-          <ImageIcon size={18} color="var(--champagne)" />
-          พื้นหลังหน้าจอพัก (ตอนยังไม่มีคิว)
-        </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <label className="btn-secondary" style={{ flex: 1 }}>
+              <Upload size={16} />
+              {uploadingLobbyBg ? 'กำลังอัปโหลด...' : 'อัปโหลดรูปเอง'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={handleLobbyBgUpload}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() =>
+                updateSettings({
+                  lobbyBg: '/assets/ny-stage-backdrop.jpg',
+                  lobbyFireworks: true,
+                })
+              }
+              title="รีเซ็ตกลับภาพเดิม"
+            >
+              <RotateCcw size={16} />
+              รีเซ็ต
+            </button>
+          </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-          <button
-            type="button"
-            className={currentLobbyBg === '/assets/ny-stage-backdrop.jpg' ? 'btn-primary' : 'btn-secondary'}
-            style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
-            onClick={() => updateSettings({ lobbyBg: '/assets/ny-stage-backdrop.jpg' })}
-          >
-            พลุปีใหม่
-          </button>
-          <button
-            type="button"
-            className={currentLobbyBg === '/assets/ny-countdown-backdrop.jpg' ? 'btn-primary' : 'btn-secondary'}
-            style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
-            onClick={() => updateSettings({ lobbyBg: '/assets/ny-countdown-backdrop.jpg' })}
-          >
-            ประกายแชมเปญ
-          </button>
-          <button
-            type="button"
-            className={currentLobbyBg === 'gradient' ? 'btn-primary' : 'btn-secondary'}
-            style={{ minHeight: 40, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
-            onClick={() => updateSettings({ lobbyBg: 'gradient' })}
-          >
-            ฟ้ายามค่ำคืน
-          </button>
+          <SettingToggleRow
+            label="แสดงแอนิเมชันพลุบนหน้าจอพัก"
+            checked={lobbyFireworks}
+            onToggle={() => updateSettings({ lobbyFireworks: !lobbyFireworks })}
+          />
         </div>
+      </details>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <label className="btn-secondary" style={{ flex: 1 }}>
-            <Upload size={16} />
-            {uploadingLobbyBg ? 'กำลังอัปโหลด...' : 'อัปโหลดรูปเอง (PNG/JPG)'}
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              hidden
-              onChange={handleLobbyBgUpload}
+      {/* 2. Thai Siri Voice & Pop-up */}
+      <details className="accordion-card">
+        <summary className="accordion-summary">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Volume2 size={18} color="var(--champagne)" />
+            เสียงสิริ &amp; ป๊อปอัปแจ้งเตือน
+          </span>
+          <ChevronDown size={17} color="var(--text-mist)" />
+        </summary>
+        <div className="accordion-body">
+          <SettingToggleRow
+            label="เปิดเสียงสิริแจ้งเตือนบนจอทีวี"
+            checked={voice.enabled}
+            onToggle={() => toggleVoice('enabled')}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, opacity: voice.enabled ? 1 : 0.45 }}>
+            <SettingToggleRow
+              label="เตือนก่อนเปลี่ยนกิจกรรม (5 นาที / 1 นาที)"
+              checked={voice.announceWarnings}
+              onToggle={() => toggleVoice('announceWarnings')}
             />
-          </label>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() =>
-              updateSettings({
-                lobbyBg: '/assets/ny-stage-backdrop.jpg',
-                lobbyFireworks: true,
-              })
-            }
-            title="รีเซ็ตกลับภาพเดิม"
-          >
-            <RotateCcw size={16} />
-            รีเซ็ต
-          </button>
+            <SettingToggleRow
+              label="นับถอยหลัง 10 วิสุดท้าย + ประกาศเริ่มกิจกรรมใหม่"
+              checked={voice.announceCountdown10}
+              onToggle={() => toggleVoice('announceCountdown10')}
+            />
+            <SettingToggleRow
+              label="ป๊อปอัปน่ารัก + เสียงสิริ + หรี่เสียง (โหมดเล่นอิสระ)"
+              checked={freeplayShowSongPopup}
+              onToggle={() => updateSettings({ freeplayShowSongPopup: !freeplayShowSongPopup })}
+            />
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() =>
+                speakThai('สวัสดีปีใหม่ 2027 ค่ะ อีกสักครู่จะเข้าสู่ช่วงเคาน์ดาวน์ดูพลุแล้วนะคะ', {
+                  chime: 'notice',
+                })
+              }
+            >
+              <BellRing size={16} color="var(--champagne)" />
+              ลองฟังเสียงสิริ (เครื่องนี้)
+            </button>
+            {triggerTestCountdown && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => triggerTestCountdown('เคาน์ดาวน์ดูพลุ 2027')}
+              >
+                <Sparkles size={16} />
+                ทดสอบนับถอยหลัง 10 วิ
+              </button>
+            )}
+          </div>
         </div>
+      </details>
 
-        <VoiceRow
-          label="แสดงแอนิเมชันพลุบนหน้าจอพัก"
-          checked={lobbyFireworks}
-          onToggle={() => updateSettings({ lobbyFireworks: !lobbyFireworks })}
-        />
-      </div>
-
-      {/* Network & QR Mode */}
-      <div className="surface-panel" style={{ padding: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
-          <Wifi size={18} color="var(--champagne)" />
-          ลิงก์สำหรับมือถือเพื่อน (Local + Tailscale)
+      {/* 3. Live Party Reactions & Soundboard */}
+      <details className="accordion-card">
+        <summary className="accordion-summary">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Flame size={18} color="var(--champagne)" />
+            รีแอคชั่นเชียร์สด &amp; เอฟเฟกต์เสียง
+          </span>
+          <ChevronDown size={17} color="var(--text-mist)" />
+        </summary>
+        <div className="accordion-body">
+          <SettingToggleRow
+            label="เปิดอีโมจิเชียร์ลอยบนจอทีวี (🔥 👏 ❤️ 🎉)"
+            checked={party.reactionsEnabled !== false}
+            onToggle={() => toggleParty('reactionsEnabled')}
+          />
+          <SettingToggleRow
+            label="เปิดเสียงเอฟเฟกต์ปาร์ตี้ (ปรบมือ / แตร / พลุ)"
+            checked={party.soundboardEnabled !== false}
+            onToggle={() => toggleParty('soundboardEnabled')}
+          />
+          <SettingToggleRow
+            label="เปิดคูลดาวน์กันสแปม (ส่งได้ 1 ครั้ง / 3 วินาที)"
+            checked={party.reactionCooldownEnabled !== false}
+            onToggle={() => toggleParty('reactionCooldownEnabled')}
+          />
         </div>
-        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', margin: '0 0 12px' }}>
-          ไม่เปิดพอร์ตออกอินเทอร์เน็ตสาธารณะ ปลอดภัย 100%
-        </p>
+      </details>
 
-        <div className="segmented" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`segmented-btn ${
-              state?.settings?.networkMode === 'lan' ? 'active-gold' : ''
-            }`}
-            onClick={() => updateSettings({ networkMode: 'lan' })}
-          >
-            Wi-Fi ในบ้าน
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${
-              state?.settings?.networkMode === 'tailscale' ? 'active-gold' : ''
-            }`}
-            disabled={!state?.network?.hasTailscale}
-            onClick={() => updateSettings({ networkMode: 'tailscale' })}
-          >
-            Tailscale (4G/5G)
-          </button>
-          <button
-            type="button"
-            className={`segmented-btn ${
-              state?.settings?.networkMode === 'custom' ? 'active-gold' : ''
-            }`}
-            onClick={() => updateSettings({ networkMode: 'custom' })}
-          >
-            กำหนดเอง
-          </button>
-        </div>
-
-        {state?.settings?.networkMode === 'custom' && (
-          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+      {/* 4. Network, Room Title & PIN */}
+      <details className="accordion-card">
+        <summary className="accordion-summary">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Wifi size={18} color="var(--champagne)" />
+            เครือข่าย LAN / Tailscale &amp; รหัส PIN
+          </span>
+          <ChevronDown size={17} color="var(--text-mist)" />
+        </summary>
+        <div className="accordion-body">
+          <div style={{ display: 'flex', gap: 8 }}>
             <input
               className="field-input"
-              placeholder="เช่น macbook.tail123.ts.net:3456"
-              value={customHost}
-              onChange={(e) => setCustomHost(e.target.value)}
+              placeholder="ชื่องานปาร์ตี้"
+              value={roomTitle}
+              onChange={(e) => setRoomTitle(e.target.value)}
             />
             <button
               type="button"
-              className="btn-primary"
-              onClick={() => updateSettings({ customHost, networkMode: 'custom' })}
+              className="btn-secondary"
+              onClick={async () => {
+                await updateSettings({ roomTitle });
+                showToast?.('บันทึกชื่องานแล้ว');
+              }}
             >
               บันทึก
             </button>
           </div>
-        )}
 
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 10,
-            padding: 14,
-            background: 'rgba(6, 9, 22, 0.7)',
-            borderRadius: 'var(--radius-md)',
-          }}
-        >
-          <QrCodeBox value={joinUrl} size={146} />
-          <div style={{ fontSize: 'var(--text-sm)', wordBreak: 'break-all', textAlign: 'center' }}>
-            {joinUrl}
+          <div className="segmented" style={{ flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`segmented-btn ${
+                state?.settings?.networkMode === 'lan' ? 'active-gold' : ''
+              }`}
+              onClick={() => updateSettings({ networkMode: 'lan' })}
+            >
+              Wi-Fi ในบ้าน
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${
+                state?.settings?.networkMode === 'tailscale' ? 'active-gold' : ''
+              }`}
+              disabled={!state?.network?.hasTailscale}
+              onClick={() => updateSettings({ networkMode: 'tailscale' })}
+            >
+              Tailscale (4G/5G)
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn ${
+                state?.settings?.networkMode === 'custom' ? 'active-gold' : ''
+              }`}
+              onClick={() => updateSettings({ networkMode: 'custom' })}
+            >
+              กำหนดเอง
+            </button>
           </div>
-          <button type="button" className="btn-secondary" onClick={copyLink}>
-            {copied ? <Check size={15} /> : <Copy size={15} />}
-            {copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}
-          </button>
-        </div>
-      </div>
 
-      {/* Room & PIN */}
-      <div className="surface-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>
-          <ShieldCheck size={18} color="var(--champagne)" />
-          ชื่องาน &amp; รหัส PIN มือถือเพื่อน
-        </div>
-
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input
-            className="field-input"
-            placeholder="ชื่องานปาร์ตี้"
-            value={roomTitle}
-            onChange={(e) => setRoomTitle(e.target.value)}
-          />
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={async () => {
-              await updateSettings({ roomTitle });
-              showToast?.('บันทึกชื่องานแล้ว');
-            }}
-          >
-            บันทึก
-          </button>
-        </div>
-
-        <div className="divider-row" style={{ paddingTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div>
-            <div style={{ fontWeight: 500 }}>ล็อกปุ่มคุมเพลงบนมือถือเพื่อน</div>
-            <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
-              เครื่อง Mac นี้ควบคุมได้ทันทีไม่ต้องใส่ PIN
+          {state?.settings?.networkMode === 'custom' && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                className="field-input"
+                placeholder="เช่น macbook.tail123.ts.net:3456"
+                value={customHost}
+                onChange={(e) => setCustomHost(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => updateSettings({ customHost, networkMode: 'custom' })}
+              >
+                บันทึก
+              </button>
             </div>
-          </div>
-          <button
-            type="button"
-            className={state?.settings?.pinEnabled ? 'btn-primary' : 'btn-secondary'}
-            style={{ minHeight: 40, padding: '6px 14px' }}
-            onClick={() => updateSettings({ pinEnabled: !state?.settings?.pinEnabled })}
-          >
-            {state?.settings?.pinEnabled ? 'เปิด PIN' : 'ปิด PIN'}
-          </button>
-        </div>
+          )}
 
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input
-            type="password"
-            inputMode="numeric"
-            className="field-input"
-            placeholder="เปลี่ยน PIN ใหม่ (4–8 หลัก)"
-            value={newPin}
-            onChange={(e) => setNewPin(e.target.value)}
-          />
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={async () => {
-              const res = await updateSettings({ newPin });
-              if (res?.ok) {
-                await verifyPin(newPin);
-                setNewPin('');
-                showToast?.('เปลี่ยน PIN แล้ว');
-              }
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              padding: 12,
+              background: 'rgba(6, 9, 22, 0.7)',
+              borderRadius: 'var(--radius-md)',
             }}
           >
-            เปลี่ยน
-          </button>
+            <QrCodeBox value={joinUrl} size={136} />
+            <div style={{ fontSize: 'var(--text-sm)', wordBreak: 'break-all', textAlign: 'center' }}>
+              {joinUrl}
+            </div>
+            <button type="button" className="btn-secondary" onClick={copyLink}>
+              {copied ? <Check size={15} /> : <Copy size={15} />}
+              {copied ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}
+            </button>
+          </div>
+
+          <div className="divider-row" style={{ paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div>
+              <div style={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <ShieldCheck size={16} color="var(--champagne)" />
+                ล็อกปุ่มคุมเพลงบนมือถือเพื่อน
+              </div>
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+                เครื่อง Mac นี้ควบคุมได้ทันทีไม่ต้องใส่ PIN
+              </div>
+            </div>
+            <button
+              type="button"
+              className={state?.settings?.pinEnabled ? 'btn-primary' : 'btn-secondary'}
+              style={{ minHeight: 40, padding: '6px 14px' }}
+              onClick={() => updateSettings({ pinEnabled: !state?.settings?.pinEnabled })}
+            >
+              {state?.settings?.pinEnabled ? 'เปิด PIN' : 'ปิด PIN'}
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="password"
+              inputMode="numeric"
+              className="field-input"
+              placeholder="เปลี่ยน PIN ใหม่ (4–8 หลัก)"
+              value={newPin}
+              onChange={(e) => setNewPin(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={async () => {
+                const res = await updateSettings({ newPin });
+                if (res?.ok) {
+                  await verifyPin(newPin);
+                  setNewPin('');
+                  showToast?.('เปลี่ยน PIN แล้ว');
+                }
+              }}
+            >
+              เปลี่ยน
+            </button>
+          </div>
         </div>
-      </div>
+      </details>
     </div>
   );
 }
 
-function VoiceRow({ label, checked, onToggle }) {
+function SettingToggleRow({ label, checked, onToggle }) {
   return (
     <div
       style={{
@@ -381,7 +462,7 @@ function VoiceRow({ label, checked, onToggle }) {
         justifyContent: 'space-between',
         alignItems: 'center',
         gap: 10,
-        padding: '6px 0',
+        padding: '4px 0',
       }}
     >
       <span style={{ fontSize: 'var(--text-sm)' }}>{label}</span>

@@ -5,8 +5,10 @@ import {
   CalendarClock,
   Clock,
   ExternalLink,
+  History,
   ListMusic,
   Maximize2,
+  Megaphone,
   Minimize2,
   Music2,
   Pause,
@@ -23,7 +25,9 @@ import {
   X,
 } from 'lucide-react';
 import { ActivitySelector } from '../components/ActivitySelector.jsx';
+import { AnnounceModal } from '../components/AnnounceModal.jsx';
 import { FireworksCanvas } from '../components/FireworksCanvas.jsx';
+import { PartyReactionsOverlay } from '../components/PartyReactionsOverlay.jsx';
 import { PlaybackSeekControls } from '../components/PlaybackSeekControls.jsx';
 import { QrCodeBox } from '../components/QrCodeBox.jsx';
 import { SchedulePanel } from '../components/SchedulePanel.jsx';
@@ -32,6 +36,7 @@ import { SongSearchBox } from '../components/SongSearchBox.jsx';
 import { YouTubeStage } from '../components/YouTubeStage.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
 import { getTargetCountdownSeconds, isSlotPassedInPartyDay } from '../utils/partyTime.js';
+import { playPartySfx } from '../utils/partySfx.js';
 import { speakCountdownDigit, speakThai } from '../utils/siriVoice.js';
 
 function formatTimer(totalSeconds) {
@@ -79,9 +84,16 @@ export function TvPage() {
     emitTvProgress,
     playerProgress,
     seekCommand,
+    announceEvent,
+    clearAnnounceEvent,
+    reactionEvent,
+    clearReactionEvent,
+    sendAnnouncement,
+    clearHistory,
   } = useKaraokeSocket({ isTv: true });
 
   const [drawer, setDrawer] = useState(null); // null | 'queue' | 'schedule' | 'settings'
+  const [drawerQueueTab, setDrawerQueueTab] = useState('queue'); // 'queue' | 'history'
   const [selectedQueueKey, setSelectedQueueKey] = useState('freeplay');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [liveBadgeVisible, setLiveBadgeVisible] = useState(true);
@@ -89,6 +101,11 @@ export function TvPage() {
   const [siriDucking, setSiriDucking] = useState(false);
   const [songPopup, setSongPopup] = useState(null);
   const [popupDucking, setPopupDucking] = useState(false);
+  const [announcePopup, setAnnouncePopup] = useState(null);
+  const [announceDucking, setAnnounceDucking] = useState(false);
+  const [floatingReactions, setFloatingReactions] = useState([]);
+  const [showAnnounceModal, setShowAnnounceModal] = useState(false);
+  const [duplicateConfirm, setDuplicateConfirm] = useState(null);
   const [activityPausedForSiri, setActivityPausedForSiri] = useState(false);
 
   // Test Countdown (10..1 -> 0 celebration)
@@ -101,6 +118,7 @@ export function TvPage() {
   const prevActiveKeyRef = useRef(null);
   const popupCleanupRef = useRef(null);
   const welcomeCleanupRef = useRef(null);
+  const announceCleanupRef = useRef(null);
   const latestRef = useRef({});
 
   const effectiveMode = scheduleState?.effectiveMode || 'karaoke';
@@ -111,6 +129,7 @@ export function TvPage() {
   const queues = state?.queues || { freeplay: [] };
   const activeQueue = queues[activeQueueKey] || [];
   const selectedQueue = queues[selectedQueueKey] || [];
+  const history = state?.history || [];
   const nextSong = activeQueue[0] || null;
   const showQrOnTv = Boolean(state?.playerState?.showQrOnTv);
   const joinUrl = state?.network?.activeUrl || window.location.origin;
@@ -134,8 +153,83 @@ export function TvPage() {
     return () => {
       popupCleanupRef.current?.();
       welcomeCleanupRef.current?.();
+      announceCleanupRef.current?.();
     };
   }, []);
+
+  // Handle Host Megaphone Announcement (Dims video + 25% duck + Siri reads message)
+  useEffect(() => {
+    if (!announceEvent) return;
+    const msg = announceEvent.message;
+    clearAnnounceEvent();
+    if (!msg) return;
+
+    announceCleanupRef.current?.();
+    announceCleanupRef.current = null;
+
+    setAnnouncePopup({ id: announceEvent.id, message: msg });
+    setAnnounceDucking(true);
+
+    let closeTimer = null;
+    let cancelSpeech = () => {};
+    const { voiceCfg: vCfg } = latestRef.current;
+
+    if (vCfg.enabled) {
+      const startedAt = Date.now();
+      cancelSpeech = speakThai(`ประกาศจากผู้จัดงาน, ${msg}`, {
+        chime: 'notice',
+        onStart: () => setSiriDucking(true),
+        onEnd: () => {
+          setSiriDucking(false);
+          const elapsed = Date.now() - startedAt;
+          const waitMs = Math.max(900, 2800 - elapsed);
+          closeTimer = setTimeout(() => {
+            setAnnouncePopup(null);
+            setAnnounceDucking(false);
+          }, waitMs);
+        },
+      });
+    } else {
+      closeTimer = setTimeout(() => {
+        setAnnouncePopup(null);
+        setAnnounceDucking(false);
+      }, 5000);
+    }
+
+    announceCleanupRef.current = () => {
+      if (closeTimer) clearTimeout(closeTimer);
+      cancelSpeech();
+    };
+  }, [announceEvent, clearAnnounceEvent]);
+
+  // Handle Live Party Reactions & Soundboard SFX
+  useEffect(() => {
+    if (!reactionEvent) return;
+    const ev = reactionEvent;
+    clearReactionEvent();
+
+    if (ev.sfx && state?.settings?.party?.soundboardEnabled !== false) {
+      playPartySfx(ev.sfx);
+    }
+    if (ev.emoji && state?.settings?.party?.reactionsEnabled !== false) {
+      const offsetRight = Math.floor(Math.random() * 110);
+      const item = {
+        id: ev.id || `${Date.now()}-${Math.random()}`,
+        emoji: ev.emoji,
+        senderName: ev.senderName || '',
+        offsetRight,
+      };
+      setFloatingReactions((prev) => [...prev.slice(-14), item]);
+      setTimeout(() => {
+        setFloatingReactions((prev) => prev.filter((r) => r.id !== item.id));
+      }, 3200);
+    }
+  }, [
+    reactionEvent,
+    clearReactionEvent,
+    state?.settings?.party?.reactionsEnabled,
+    state?.settings?.party?.soundboardEnabled,
+  ]);
 
   // Keep selectedQueueKey synced with activeQueueKey and non-passed slots
   useEffect(() => {
@@ -683,6 +777,17 @@ export function TvPage() {
     onToggleFs: toggleFullscreen,
   };
 
+  const handleTvAddSong = async (video, siriMessage = '') => {
+    const inQueue = selectedQueue.some((s) => s.videoId === video.videoId);
+    const isPlayingSame =
+      selectedQueueKey === activeQueueKey && nowPlaying?.videoId === video.videoId;
+    if (inQueue || isPlayingSame) {
+      setDuplicateConfirm({ video, siriMessage });
+      return { ok: false, duplicatePrompt: true };
+    }
+    return addSong(video, selectedQueueKey, siriMessage);
+  };
+
   const selectedSlotLabel =
     selectedQueueKey === 'freeplay'
       ? 'ตอนนี้ (เล่นอิสระ)'
@@ -732,6 +837,13 @@ export function TvPage() {
                       <RotateCcw size={17} />
                       เริ่มใหม่
                     </button>
+                    <button
+                      className="btn-secondary"
+                      onClick={() => setShowAnnounceModal(true)}
+                    >
+                      <Megaphone size={17} color="var(--champagne)" />
+                      ประกาศสิริ
+                    </button>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Volume2 size={17} color="var(--text-mist)" />
@@ -770,13 +882,101 @@ export function TvPage() {
 
                 {/* Search & Add into selected activity */}
                 <SongSearchBox
-                  onAddSong={(video, msg) => addSong(video, selectedQueueKey, msg)}
+                  onAddSong={handleTvAddSong}
                   compact
                   targetLabel={selectedQueueKey !== activeQueueKey ? selectedSlotLabel : ''}
                 />
 
-                {/* Queue List for selected activity */}
-                <div className="surface-panel" style={{ padding: 14 }}>
+                {/* Queue / History Toggle inside TV Drawer */}
+                <div
+                  className="segmented"
+                  style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}
+                >
+                  <button
+                    type="button"
+                    className={`segmented-btn ${drawerQueueTab === 'queue' ? 'active-gold' : ''}`}
+                    onClick={() => setDrawerQueueTab('queue')}
+                  >
+                    คิวถัดไป ({selectedQueue.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-btn ${drawerQueueTab === 'history' ? 'active-gold' : ''}`}
+                    onClick={() => setDrawerQueueTab('history')}
+                  >
+                    ประวัติ ({history.length})
+                  </button>
+                </div>
+
+                {drawerQueueTab === 'history' ? (
+                  <div className="surface-panel" style={{ padding: 14 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        marginBottom: 10,
+                      }}
+                    >
+                      <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <History size={16} color="var(--champagne)" />
+                        เพลงที่ร้องไปแล้ว ({history.length})
+                      </strong>
+                      {history.length > 0 && (
+                        <button
+                          className="btn-danger"
+                          style={{ minHeight: 34, padding: '4px 10px', fontSize: 'var(--text-sm)' }}
+                          onClick={() => clearHistory()}
+                        >
+                          ล้างประวัติ
+                        </button>
+                      )}
+                    </div>
+                    {history.length === 0 ? (
+                      <p style={{ margin: 0, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>
+                        ยังไม่มีประวัติเพลงที่เล่นในคืนนี้
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        {history.map((item, idx) => (
+                          <div
+                            key={`${item.id}-${idx}`}
+                            className={idx > 0 ? 'divider-row' : ''}
+                            style={{ padding: '9px 0', display: 'flex', alignItems: 'center', gap: 10 }}
+                          >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div
+                                style={{
+                                  fontSize: 'var(--text-sm)',
+                                  fontWeight: 500,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {item.title}
+                              </div>
+                              <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)' }}>
+                                {item.singerName}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ minHeight: 34, padding: '4px 10px', fontSize: '0.8rem', flexShrink: 0 }}
+                              onClick={() => addSong(item, selectedQueueKey, '')}
+                            >
+                              <Plus size={14} />
+                              ร้องอีก
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  /* Queue List for selected activity */
+                  <div className="surface-panel" style={{ padding: 14 }}>
                   <div
                     style={{
                       display: 'flex',
@@ -886,7 +1086,8 @@ export function TvPage() {
                       ))}
                     </div>
                   )}
-                </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1013,7 +1214,7 @@ export function TvPage() {
               videoId={activeSlot.youtubeVideoId}
               isPlaying={state.playerState.isPlaying}
               volume={state.playerState.volume}
-              ducked={siriDucking || popupDucking}
+              ducked={siriDucking || popupDucking || announceDucking}
               playbackNonce={state.playerState.playbackNonce}
               isLive={true}
               seekCommand={seekCommand}
@@ -1124,7 +1325,7 @@ export function TvPage() {
             videoId={nowPlaying.videoId}
             isPlaying={state.playerState.isPlaying && !activityPausedForSiri}
             volume={state.playerState.volume}
-            ducked={siriDucking || popupDucking}
+            ducked={siriDucking || popupDucking || announceDucking}
             playbackNonce={state.playerState.playbackNonce}
             isLive={false}
             seekCommand={seekCommand}
@@ -1463,8 +1664,63 @@ export function TvPage() {
         </div>
       )}
 
+      {/* Live Party Floating Reactions */}
+      <PartyReactionsOverlay reactions={floatingReactions} />
+
+      {/* Host Megaphone Announcement Pop-up with Dark Overlay */}
+      {announcePopup && !welcomeSplash && !activeCountdownDisplay && (
+        <div className="song-popup-dimmer" role="status">
+          <div className="song-popup-center-card">
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={() => {
+                announceCleanupRef.current?.();
+                announceCleanupRef.current = null;
+                setAnnouncePopup(null);
+                setAnnounceDucking(false);
+                setSiriDucking(false);
+              }}
+              aria-label="ปิดประกาศ"
+              style={{ position: 'absolute', top: 16, right: 16, width: 36, height: 36 }}
+            >
+              <X size={16} />
+            </button>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 16px',
+                borderRadius: 999,
+                background: 'rgba(246, 210, 126, 0.16)',
+                border: '1px solid var(--border-gold)',
+                color: 'var(--champagne-bright)',
+                fontWeight: 700,
+                fontSize: '0.95rem',
+              }}
+            >
+              <Megaphone size={16} />
+              ประกาศจาก Host
+            </div>
+            <div
+              className="font-display"
+              style={{
+                fontWeight: 700,
+                fontSize: 'clamp(1.6rem, 3.6vw, 2.5rem)',
+                lineHeight: 1.25,
+                color: 'var(--text-ivory)',
+                wordBreak: 'break-word',
+              }}
+            >
+              {announcePopup.message}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Big Center-Screen Next-Song Pop-up with Dark Overlay / Dimmer */}
-      {songPopup && !welcomeSplash && !activeCountdownDisplay && (
+      {songPopup && !announcePopup && !welcomeSplash && !activeCountdownDisplay && (
         <div className="song-popup-dimmer" role="status">
           <div className="song-popup-center-card">
             <button
@@ -1590,6 +1846,55 @@ export function TvPage() {
       )}
 
       {renderDrawer()}
+
+      <AnnounceModal
+        open={showAnnounceModal}
+        onClose={() => setShowAnnounceModal(false)}
+        onSend={sendAnnouncement}
+        showToast={showToast}
+      />
+
+      {duplicateConfirm && (
+        <div
+          className="schedule-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="ยืนยันเพิ่มเพลงซ้ำ"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDuplicateConfirm(null);
+          }}
+        >
+          <div className="schedule-modal-sheet" style={{ maxWidth: 420, padding: 20 }}>
+            <h3 className="font-display" style={{ fontSize: '1.15rem', margin: '0 0 8px' }}>
+              เพลงนี้อยู่ในคิวแล้ว!
+            </h3>
+            <p style={{ margin: '0 0 16px', fontSize: 'var(--text-sm)', color: 'var(--text-mist)' }}>
+              "{duplicateConfirm.video.title}" กำลังเล่นหรืออยู่ในคิวแล้ว ต้องการเพิ่มซ้ำอีกรอบไหม?
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ flex: 1 }}
+                onClick={async () => {
+                  const pending = duplicateConfirm;
+                  setDuplicateConfirm(null);
+                  await addSong(pending.video, selectedQueueKey, pending.siriMessage);
+                }}
+              >
+                เพิ่มซ้ำเลย
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setDuplicateConfirm(null)}
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

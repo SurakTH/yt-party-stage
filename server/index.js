@@ -172,6 +172,7 @@ export function createKaraokeServer(options = {}) {
       activeQueueKey,
       queues,
       queue: queues[activeQueueKey] || [],
+      history: store.state.history || [],
       nowPlaying: store.state.nowPlaying,
       playerState: store.state.playerState,
       schedule: store.state.schedule,
@@ -189,6 +190,9 @@ export function createKaraokeServer(options = {}) {
     isLiveStream: false,
   };
   let seekNonce = 0;
+  const reactionCooldownMap = new Map();
+  const ALLOWED_EMOJIS = new Set(['🔥', '👏', '❤️', '🎉', '🎤']);
+  const ALLOWED_SFX = new Set(['applause', 'airhorn', 'firework', 'cheer']);
 
   function getActiveVideoId() {
     if (lastScheduleEval.effectiveMode === 'youtube_live') {
@@ -204,6 +208,26 @@ export function createKaraokeServer(options = {}) {
     io.emit('state:update', buildPublicState());
   }
 
+  function recordHistory(song) {
+    if (!song) return;
+    if (!Array.isArray(store.state.history)) {
+      store.state.history = [];
+    }
+    store.state.history.unshift({
+      id: song.id || `hist-${nanoid(6)}`,
+      videoId: song.videoId,
+      title: song.title,
+      channel: song.channel || '',
+      durationText: song.durationText || '',
+      thumbnail: song.thumbnail || '',
+      singerName: song.singerName || 'ไม่ระบุตัวตน',
+      playedAt: new Date().toISOString(),
+    });
+    if (store.state.history.length > 50) {
+      store.state.history = store.state.history.slice(0, 50);
+    }
+  }
+
   function promoteNextSong(autoPlay = true, queueKey = getActiveQueueKey()) {
     const list = getQueueList(queueKey);
     const next = list.shift() || null;
@@ -212,6 +236,7 @@ export function createKaraokeServer(options = {}) {
     store.state.playerState.lastError = null;
     if (next) {
       store.state.playerState.playbackNonce += 1;
+      recordHistory(next);
     }
     lastPlayerProgress = {
       videoId: next?.videoId || '',
@@ -526,6 +551,74 @@ export function createKaraokeServer(options = {}) {
       ack?.({ ok: true });
     });
 
+    socket.on('tv:announce', (payload = {}, ack) => {
+      const auth = isHostAuthorized(payload.pin, ip);
+      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
+
+      const message = sanitizeText(payload.message, 220);
+      if (!message) {
+        return ack?.({ ok: false, error: 'กรุณาพิมพ์ข้อความที่จะประกาศ' });
+      }
+      io.emit('event:announce', {
+        id: nanoid(8),
+        message,
+        at: Date.now(),
+      });
+      ack?.({ ok: true });
+    });
+
+    socket.on('party:react', (payload = {}, ack) => {
+      const emoji =
+        typeof payload.emoji === 'string' && ALLOWED_EMOJIS.has(payload.emoji)
+          ? payload.emoji
+          : '';
+      const sfx =
+        typeof payload.sfx === 'string' && ALLOWED_SFX.has(payload.sfx)
+          ? payload.sfx
+          : '';
+
+      if (!emoji && !sfx) {
+        return ack?.({ ok: false, error: 'รีแอคชั่นไม่ถูกต้อง' });
+      }
+
+      const partyCfg = store.state.settings.party || {};
+      if (emoji && partyCfg.reactionsEnabled === false) {
+        return ack?.({ ok: false, error: 'Host ปิดรีแอคชั่นชั่วคราวอยู่' });
+      }
+      if (sfx && partyCfg.soundboardEnabled === false) {
+        return ack?.({ ok: false, error: 'Host ปิดเสียงเอฟเฟกต์ชั่วคราวอยู่' });
+      }
+
+      const now = Date.now();
+      if (partyCfg.reactionCooldownEnabled !== false) {
+        const senderKey = sanitizeText(payload.clientId, 40) || ip;
+        const lastAt = reactionCooldownMap.get(senderKey) || 0;
+        if (now - lastAt < 3000) {
+          return ack?.({ ok: false, error: 'รอสักครู่ก่อนส่งอีกรอบ (กันสแปม 3 วิ)' });
+        }
+        reactionCooldownMap.set(senderKey, now);
+      }
+
+      io.emit('event:reaction', {
+        id: nanoid(8),
+        emoji,
+        sfx,
+        senderName: sanitizeText(payload.senderName, 30) || 'ไม่ระบุตัวตน',
+        at: now,
+      });
+      ack?.({ ok: true });
+    });
+
+    socket.on('history:clear', (payload = {}, ack) => {
+      const auth = isHostAuthorized(payload.pin, ip);
+      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
+
+      store.state.history = [];
+      store.save();
+      broadcastState();
+      ack?.({ ok: true });
+    });
+
     socket.on('tv:song-error', (payload = {}) => {
       if (!tvSocketIds.has(socket.id)) return;
       const failed = store.state.nowPlaying;
@@ -577,6 +670,7 @@ export function createKaraokeServer(options = {}) {
         store.state.playerState.isPlaying = true;
         store.state.playerState.lastError = null;
         store.state.playerState.playbackNonce += 1;
+        recordHistory(song);
       } else {
         getQueueList(targetKey).push(song);
       }
@@ -1044,6 +1138,27 @@ export function createKaraokeServer(options = {}) {
       }
       if (typeof payload.lobbyFireworks === 'boolean') {
         s.lobbyFireworks = payload.lobbyFireworks;
+      }
+      if (['newyear', 'neon', 'cozy'].includes(payload.theme)) {
+        s.theme = payload.theme;
+      }
+      if (payload.party && typeof payload.party === 'object') {
+        s.party = {
+          ...(s.party || {
+            reactionsEnabled: true,
+            soundboardEnabled: true,
+            reactionCooldownEnabled: true,
+          }),
+          ...(typeof payload.party.reactionsEnabled === 'boolean'
+            ? { reactionsEnabled: payload.party.reactionsEnabled }
+            : {}),
+          ...(typeof payload.party.soundboardEnabled === 'boolean'
+            ? { soundboardEnabled: payload.party.soundboardEnabled }
+            : {}),
+          ...(typeof payload.party.reactionCooldownEnabled === 'boolean'
+            ? { reactionCooldownEnabled: payload.party.reactionCooldownEnabled }
+            : {}),
+        };
       }
       if (typeof payload.lobbyBg === 'string') {
         const bg = sanitizeText(payload.lobbyBg, 200);
