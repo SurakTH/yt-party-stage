@@ -109,6 +109,11 @@
 2. ดับเบิลคลิกเปิดแอปแล้วกดปุ่ม **เริ่มเซิร์ฟเวอร์** (หากเปิดครั้งแรกบนเครื่องอื่นแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด *System Settings → Privacy & Security → Open Anyway* แค่ครั้งเดียว)
 3. หน้าจอทีวี `/tv` จะเปิดใน Browser หลักให้อัตโนมัติ พร้อมแสดง QR Code, ปุ่มเปิด/ปิดใน Menu Bar, และระบบกัน Mac หลับระหว่างปาร์ตี้ *(ดูรายละเอียดเพิ่มเติมใน [macos/README.md](macos/README.md))*
 
+#### 🪟 Windows App (`Party Karaoke.exe` — แนะนำ, ไม่ต้องลง Node.js)
+1. ดาวน์โหลดไฟล์ `Party-Karaoke-*-win-x64.zip` จากหน้า **GitHub Releases** (หรือสร้างเองด้วย `npm run build:win`) แล้วแตกไฟล์ไปยังโฟลเดอร์ที่ต้องการ
+2. ดับเบิลคลิกเปิด **`Party Karaoke.exe`** แล้วกดปุ่ม **เริ่มเซิร์ฟเวอร์** (หาก Windows SmartScreen แจ้งเตือนครั้งแรก กด *More info → Run anyway*)
+3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับทั้งโหมดปกติและเต็มจอ Kiosk) พร้อม System Tray, กัน Windows หลับ, และตัวช่วยเปิด Windows Firewall *(ดูรายละเอียดเพิ่มเติมใน [windows/README.md](windows/README.md))*
+
 #### 💻 รันจากสคริปต์ (macOS / Windows / Linux)
 1. ติดตั้ง **Node.js รุ่น LTS (20+)** (ครั้งแรกครั้งเดียว) จาก [nodejs.org](https://nodejs.org)
 2. ดับเบิลคลิกไฟล์ตามระบบปฏิบัติการของคุณ:
@@ -128,6 +133,8 @@ npm test               # รัน Automated Tests ทั้งหมด (26 tes
 npm run build          # Build หน้าเว็บ Production (client/dist)
 npm run build:mac      # สร้าง Party Karaoke.app + DMG (เฉพาะ macOS Apple Silicon)
 npm run build:mac:engine # อัปเดตเฉพาะ Engine ข้างใน .app เดิมอย่างรวดเร็ว
+npm run build:win      # สร้าง Party Karaoke.exe + Portable ZIP (เฉพาะ Windows x64)
+npm run build:win:engine # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอป Windows เดิมอย่างรวดเร็ว
 ```
 
 ---
@@ -160,4 +167,5 @@ npm run build:mac:engine # อัปเดตเฉพาะ Engine ข้าง
 | 🌐 **[คู่มือเครือข่าย & Tailscale](docs/networking-tailscale.md)** | การต่อผ่าน Wi-Fi ในบ้าน (LAN), Tailscale สำหรับ 4G/5G ส่วนตัว, มาตรการกัน YouTube บล็อก, และระบบความปลอดภัย |
 | 🏗️ **[สถาปัตยกรรมระบบ & นักพัฒนา](docs/architecture.md)** | แผนภาพระบบ, โครงสร้างไฟล์, REST API, Socket.IO Events ทั้งหมด, และกลไกภายใน |
 | 🍎 **[คู่มือ macOS Controller App](macos/README.md)** | โครงสร้าง `Party Karaoke.app`, คำสั่ง `build:mac*`, Dev Loop, และการ Sign |
+| 🪟 **[คู่มือ Windows Controller App](windows/README.md)** | โครงสร้าง `Party Karaoke.exe`, คำสั่ง `build:win*`, System Tray, และ Firewall |
 | 📋 **[กติกาโปรเจกต์ & Release Checklist](CONTRIBUTING.md)** | ขอบเขตโฟลเดอร์, สัญญา API, การปรับเลขเวอร์ชัน, และขั้นตอนออกเวอร์ชัน |

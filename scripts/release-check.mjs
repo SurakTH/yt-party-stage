@@ -88,6 +88,7 @@ if (!opts.skipTests) {
   const result = spawnSync(npmCmd, ['test'], {
     cwd: ROOT_DIR,
     stdio: 'inherit',
+    shell: process.platform === 'win32',
   });
   if (result.status !== 0) {
     console.error('Release check FAILED: npm test exited with non-zero status.');

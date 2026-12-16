@@ -2,6 +2,15 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.2.0] - 2026-12-16
+
+### Added
+- **Native Windows 11 Controller App (`windows/`):** Self-contained C# / WPF (.NET 8) `Party Karaoke.exe` with bundled `node.exe` runtime, Fluent Dark 3-tab Sidebar UI, custom `app.ico`, System Tray (`NotifyIcon`) with single-click restore & smart Close-to-Tray, Win32 Job Object process guard, Prevent Sleep (`SetThreadExecutionState`), QR Code (LAN + Tailscale), Safe Recycle Bin **Reset Party Data** & **Factory Reset**, and custom Fluent Dark confirmation dialogs & scrollbars.
+- **HDMI Multi-Monitor Kiosk Launch:** Target monitor selector (`TvMonitorDevice`, auto-detecting secondary HDMI display) with Win32 window placement fallback when launching `/tv` in fullscreen Kiosk mode (`F11` exits fullscreen, `Esc` closes TV drawers).
+- **Windows Firewall & Update Helpers:** Idempotent Windows Firewall rule checker/creator for Wi-Fi LAN access, plus a manual GitHub Releases update checker in Advanced Settings.
+- **Windows Build & Release Pipeline:** Added `npm run build:win`, `build:win:app`, `build:win:engine`, `windows/scripts/installer.iss`, `windows/tests/PartyKaraokeController.Tests` (xUnit), and `attach-windows-zip` job in `.github/workflows/release.yml`.
+- **Automated CI (`.github/workflows/ci.yml`):** Runs `npm test` + `npm run build` on Ubuntu and `dotnet test windows/PartyKaraokeController.sln -c Release` on Windows on pushes and pull requests.
+
 ## [2.1.0] - 2026-12-16
 
 ### Added

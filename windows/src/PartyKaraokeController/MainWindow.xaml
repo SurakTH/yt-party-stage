@@ -1,0 +1,136 @@
+<Window x:Class="PartyKaraokeController.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:PartyKaraokeController.Views"
+        Title="Party Karaoke — Windows Controller"
+        Width="980"
+        Height="680"
+        MinWidth="780"
+        MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource WindowBgBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="{StaticResource AppFont}"
+        Icon="pack://application:,,,/Resources/app.ico">
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="232" />
+      <ColumnDefinition Width="*" />
+    </Grid.ColumnDefinitions>
+
+    <!-- Left Navigation Sidebar -->
+    <Border Grid.Column="0"
+            Background="{StaticResource SidebarBgBrush}"
+            BorderBrush="{StaticResource BorderSubtleBrush}"
+            BorderThickness="0,0,1,0"
+            Padding="14,18">
+      <DockPanel LastChildFill="True">
+
+        <!-- App Branding Header -->
+        <StackPanel DockPanel.Dock="Top" Margin="4,0,4,22">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Image Source="pack://application:,,,/Resources/app.ico"
+                   Width="36"
+                   Height="36"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+              <TextBlock Text="Party Karaoke"
+                         FontSize="15"
+                         FontWeight="Bold"
+                         Foreground="White" />
+              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                <Border Background="#18FFFFFF" CornerRadius="99" Padding="7,1">
+                  <TextBlock x:Name="AppVersionText"
+                             Text="v2.1.0"
+                             FontSize="10.5"
+                             FontFamily="{StaticResource MonoFont}"
+                             Foreground="{StaticResource TextSecondaryBrush}" />
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+
+          <TextBlock x:Name="CustomEngineHeaderBadge"
+                     Text="โหมด Custom Engine"
+                     FontSize="11"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource WarningBrush}"
+                     Margin="0,8,0,0"
+                     Visibility="Collapsed" />
+        </StackPanel>
+
+        <!-- Bottom Live Status Card -->
+        <Border DockPanel.Dock="Bottom"
+                Style="{StaticResource FluentSubtleCardStyle}"
+                Padding="12">
+          <StackPanel>
+            <Grid Margin="0,0,0,4">
+              <TextBlock Text="สถานะเซิร์ฟเวอร์"
+                         FontSize="11"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <Ellipse x:Name="SidebarStatusDot"
+                       Width="8"
+                       Height="8"
+                       Fill="{StaticResource TextMutedBrush}"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Center" />
+            </Grid>
+            <TextBlock x:Name="SidebarStatusText"
+                       Text="หยุดอยู่"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       Foreground="White" />
+            <TextBlock x:Name="SidebarEngineText"
+                       Text="Engine v2.1.0 • Port 3456"
+                       FontSize="11"
+                       FontFamily="{StaticResource MonoFont}"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       Margin="0,2,0,0" />
+          </StackPanel>
+        </Border>
+
+        <!-- Navigation Tabs -->
+        <StackPanel>
+          <RadioButton x:Name="NavOverview"
+                       Style="{StaticResource NavTabRadioButtonStyle}"
+                       IsChecked="True"
+                       Margin="0,0,0,4"
+                       Checked="NavTab_Checked">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="ภาพรวม &amp; เซิร์ฟเวอร์" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
+
+          <RadioButton x:Name="NavSettings"
+                       Style="{StaticResource NavTabRadioButtonStyle}"
+                       Margin="0,0,0,4"
+                       Checked="NavTab_Checked">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="ตั้งค่า &amp; ข้อมูล" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
+
+          <RadioButton x:Name="NavLogs"
+                       Style="{StaticResource NavTabRadioButtonStyle}"
+                       Checked="NavTab_Checked">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="&#xE756;" FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Margin="0,0,10,0" />
+              <TextBlock Text="บันทึกระบบ" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
+
+      </DockPanel>
+    </Border>
+
+    <!-- Right Content Area -->
+    <Grid Grid.Column="1" Background="{StaticResource WindowBgBrush}">
+      <views:OverviewView x:Name="OverviewPage" Visibility="Visible" />
+      <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
+      <views:LogsView x:Name="LogsPage" Visibility="Collapsed" />
+    </Grid>
+  </Grid>
+</Window>
