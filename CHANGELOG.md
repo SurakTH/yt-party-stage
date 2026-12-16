@@ -2,6 +2,12 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.2.1] - 2026-12-16
+
+### Fixed
+- **Windows CI Packaging (`build-windows.ps1`):** Replaced `Get-FileHash` with direct .NET `System.Security.Cryptography.SHA256` hashing to avoid PowerShell module autoload failures (`Get-FileHash not recognized`) on GitHub Actions `windows-latest` runners.
+- **Strict Build-Then-Publish Release Pipeline (`.github/workflows/release.yml`):** Changed the release workflow to verify Core, build macOS `.dmg`, and build Windows `.zip` in parallel first, and only create/publish the GitHub Release once all platform builds succeed with every asset attached.
+
 ## [2.2.0] - 2026-12-16
 
 ### Added

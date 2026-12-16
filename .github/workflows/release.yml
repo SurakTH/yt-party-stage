@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build (e.g. v2.1.0)'
+        description: 'Release tag to build (e.g. v2.2.1)'
         required: false
         type: string
 
@@ -15,8 +15,8 @@ permissions:
   contents: write
 
 jobs:
-  release-core:
-    name: Verify & Create Core Release
+  verify-core:
+    name: Verify Core & Tests
     runs-on: ubuntu-latest
     outputs:
       tag_name: ${{ steps.meta.outputs.tag_name }}
@@ -61,51 +61,10 @@ jobs:
       - name: Build production web client
         run: npm run build
 
-      - name: Extract release notes from CHANGELOG.md
-        run: |
-          node -e '
-            const fs = require("fs");
-            const ver = process.env.VERSION;
-            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
-            const startIdx = lines.findIndex((l) => l.startsWith(`## [${ver}]`));
-            let body = `Release v${ver}`;
-            if (startIdx !== -1) {
-              const endIdx = lines.findIndex((l, i) => i > startIdx && l.startsWith("## ["));
-              const slice = lines.slice(startIdx + 1, endIdx === -1 ? lines.length : endIdx).join("\n").trim();
-              if (slice) body = slice;
-            }
-            const macNote = [
-              "",
-              "---",
-              "### macOS Controller App (`Party Karaoke.app`)",
-              "- สำหรับ Apple Silicon (M1–M4): ดาวน์โหลด `Party-Karaoke-" + ver + "-arm64.dmg` แล้วลาก `Party Karaoke.app` ลงใน `Applications`",
-              "- หากเปิดครั้งแรกแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด **System Settings → Privacy & Security → Open Anyway** เพียงครั้งเดียว",
-              "",
-              "### Windows Controller App (`Party Karaoke.exe`)",
-              "- สำหรับ Windows 10/11 (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-win-x64.zip` แล้วแตกไฟล์เปิด `Party Karaoke.exe` ได้ทันที (ไม่ต้องลง Node.js หรือ .NET)",
-              "- หาก SmartScreen แจ้งเตือนครั้งแรก ให้กด **More info → Run anyway**",
-            ].join("\n");
-            fs.writeFileSync("/tmp/release-notes.md", body + "\n" + macNote + "\n");
-          '
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-
-      - name: Create or update GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
-        run: |
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release edit "$TAG_NAME" --title "Party Karaoke ${TAG_NAME}" --notes-file /tmp/release-notes.md
-          else
-            gh release create "$TAG_NAME" --title "Party Karaoke ${TAG_NAME}" --notes-file /tmp/release-notes.md
-          fi
-
-  attach-macos-dmg:
-    name: Build & Attach macOS DMG (Optional Add-on)
-    needs: release-core
+  build-macos:
+    name: Build macOS DMG
+    needs: verify-core
     runs-on: macos-15
-    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -136,21 +95,22 @@ jobs:
       - name: Verify code signature
         run: codesign --verify --deep --strict "dist-macos/Party Karaoke.app"
 
-      - name: Upload DMG & checksums to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release-core.outputs.tag_name }}
-        run: |
-          gh release upload "$TAG_NAME" \
-            dist-macos/Party-Karaoke-*.dmg \
-            dist-macos/SHA256SUMS.txt \
-            --clobber
+      - name: Stage macOS checksum file
+        run: cp dist-macos/SHA256SUMS.txt dist-macos/SHA256SUMS-macos.txt
 
-  attach-windows-zip:
-    name: Build & Attach Windows Portable ZIP (Optional Add-on)
-    needs: release-core
+      - name: Upload macOS build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          if-no-files-found: error
+          path: |
+            dist-macos/Party-Karaoke-*.dmg
+            dist-macos/SHA256SUMS-macos.txt
+
+  build-windows:
+    name: Build Windows Portable ZIP
+    needs: verify-core
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -182,12 +142,75 @@ jobs:
       - name: Build Windows Controller & Portable ZIP
         run: npm run build:win
 
-      - name: Upload Windows ZIP & checksums to GitHub Release
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          if-no-files-found: error
+          path: |
+            dist-windows/Party-Karaoke-*.zip
+            dist-windows/SHA256SUMS-windows.txt
+
+  publish-release:
+    name: Publish GitHub Release (All Assets)
+    needs: [verify-core, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify all release assets are present
+        run: |
+          ls -la release-assets
+          compgen -G "release-assets/Party-Karaoke-*-arm64.dmg" >/dev/null
+          compgen -G "release-assets/Party-Karaoke-*-win-x64.zip" >/dev/null
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.verify-core.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const ver = process.env.VERSION;
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+            const startIdx = lines.findIndex((l) => l.startsWith(`## [${ver}]`));
+            let body = `Release v${ver}`;
+            if (startIdx !== -1) {
+              const endIdx = lines.findIndex((l, i) => i > startIdx && l.startsWith("## ["));
+              const slice = lines.slice(startIdx + 1, endIdx === -1 ? lines.length : endIdx).join("\n").trim();
+              if (slice) body = slice;
+            }
+            const notes = [
+              "",
+              "---",
+              "### macOS Controller App (`Party Karaoke.app`)",
+              "- สำหรับ Apple Silicon (M1–M4): ดาวน์โหลด `Party-Karaoke-" + ver + "-arm64.dmg` แล้วลาก `Party Karaoke.app` ลงใน `Applications`",
+              "- หากเปิดครั้งแรกแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด **System Settings → Privacy & Security → Open Anyway** เพียงครั้งเดียว",
+              "",
+              "### Windows Controller App (`Party Karaoke.exe`)",
+              "- สำหรับ Windows 10/11 (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-win-x64.zip` แล้วแตกไฟล์เปิด `Party Karaoke.exe` ได้ทันที (ไม่ต้องลง Node.js หรือ .NET)",
+              "- หาก SmartScreen แจ้งเตือนครั้งแรก ให้กด **More info → Run anyway**",
+            ].join("\n");
+            fs.writeFileSync("/tmp/release-notes.md", body + "\n" + notes + "\n");
+          '
+
+      - name: Create or update GitHub Release with all assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release-core.outputs.tag_name }}
+          TAG_NAME: ${{ needs.verify-core.outputs.tag_name }}
         run: |
-          gh release upload "$TAG_NAME" `
-            dist-windows/Party-Karaoke-*.zip `
-            dist-windows/SHA256SUMS-windows.txt `
-            --clobber
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" --title "Party Karaoke ${TAG_NAME}" --notes-file /tmp/release-notes.md
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* --title "Party Karaoke ${TAG_NAME}" --notes-file /tmp/release-notes.md
+          fi
