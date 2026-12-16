@@ -5,6 +5,7 @@
 - **ติดตั้งผ่าน Homebrew (ตัวเลือกเสริม):**
   ```bash
   brew tap SurakTH/yt-party-stage https://github.com/SurakTH/yt-party-stage
+  brew trust surakth/yt-party-stage   # สำหรับ Homebrew 7+
   brew install --cask party-karaoke
   # อัปเดตเวอร์ชันใหม่: brew upgrade --cask party-karaoke
   ```
