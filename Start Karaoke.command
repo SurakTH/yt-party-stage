@@ -15,6 +15,17 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
+NODE_VER="$(node -v 2>/dev/null || true)"
+NODE_MAJOR="${NODE_VER#v}"
+NODE_MAJOR="${NODE_MAJOR%%.*}"
+case "$NODE_MAJOR" in
+  ''|*[!0-9]*) NODE_MAJOR=0 ;;
+esac
+if [ "$NODE_MAJOR" -gt 0 ] && [ "$NODE_MAJOR" -lt 22 ]; then
+  echo "[!] คำเตือน: พบ Node.js ${NODE_VER} ซึ่งเก่ากว่าเกณฑ์แนะนำ (ต้องใช้ 22+ แนะนำ 24 LTS)"
+  echo "    หากพบปัญหา กรุณาอัปเดตได้ที่: https://nodejs.org"
+fi
+
 if [ ! -d "node_modules" ]; then
   echo "[1/3] กำลังติดตั้งแพ็กเกจหลัก (ครั้งแรกครั้งเดียว)..."
   npm install --no-fund

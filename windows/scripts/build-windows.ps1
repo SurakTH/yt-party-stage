@@ -99,10 +99,13 @@ try {
             }
         }
         if ([string]::IsNullOrWhiteSpace($NodeBin) -or -not (Test-Path $NodeBin)) {
-            throw "Node.js binary (node.exe) not found. Install Node.js 20+ or pass -NodeBin."
+            throw "Node.js binary (node.exe) not found. Install Node.js 22+ (recommended: 24 LTS) or pass -NodeBin."
         }
         New-Item -ItemType Directory -Path $EngineBinDir -Force | Out-Null
-        Copy-Item -Path $NodeBin -Destination (Join-Path $EngineBinDir "node.exe") -Force
+        $bundledNodeExe = Join-Path $EngineBinDir "node.exe"
+        Copy-Item -Path $NodeBin -Destination $bundledNodeExe -Force
+        $bundledNodeVer = (& $bundledNodeExe -v).Trim()
+        Write-Host "    Bundled Windows Node.js: $bundledNodeVer"
     } else {
         Write-Host "[2/6] Skipping icon generation (ENGINE_ONLY)"
         Write-Host "[3/6] Skipping WPF publish (ENGINE_ONLY)"

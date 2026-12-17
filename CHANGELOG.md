@@ -2,6 +2,12 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.3.2] - 2026-12-17
+
+### Changed
+- **Node.js 24 LTS Standardization (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `macos/scripts/build-macos.sh`, `windows/scripts/build-windows.ps1`):** Upgraded GitHub Actions CI/Release pipelines and bundled desktop Node.js runtimes (macOS `.dmg` default standalone `v24.24.0` and Windows `.zip` `node.exe`) from Node 22 to Node 24 LTS, and logged the bundled Windows `node.exe` version during builds.
+- **Minimum Node.js `>=22.0.0` & Launcher Warnings (`package.json`, `client/package.json`, `start-karaoke.*`, `Start Karaoke.command`, `README.md`, `macos/README.md`):** Declared `"engines": { "node": ">=22.0.0" }` in both package manifests, added non-blocking warnings to cross-platform launcher scripts when running on Node `< 22`, and updated documentation that previously referenced EOL Node 20+.
+
 ## [2.3.1] - 2026-12-16
 
 ### Fixed

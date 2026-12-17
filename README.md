@@ -4,7 +4,7 @@
 
 **ระบบคิวเพลง YouTube (MV / เพลง / คาราโอเกะ / ไลฟ์สด) สำหรับเปิดบนจอใหญ่ แล้วให้เพื่อนสแกน QR Code จากมือถือ (iOS / Android) เลือกเพลงลงคิว พร้อมตั้งเวลาเปลี่ยนช่วงกิจกรรมอัตโนมัติข้ามคืน**
 
-![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Express](https://img.shields.io/badge/Express-5-000000?style=for-the-badge&logo=express&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Realtime-010101?style=for-the-badge&logo=socketdotio&logoColor=white)
@@ -122,7 +122,7 @@
 3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับทั้งโหมดปกติและเต็มจอ Kiosk) พร้อม System Tray, กัน Windows หลับ, และตัวช่วยเปิด Windows Firewall *(ดูรายละเอียดเพิ่มเติมใน [windows/README.md](windows/README.md))*
 
 #### 💻 รันจากสคริปต์ (macOS / Windows / Linux)
-1. ติดตั้ง **Node.js รุ่น LTS (20+)** (ครั้งแรกครั้งเดียว) จาก [nodejs.org](https://nodejs.org)
+1. ติดตั้ง **Node.js รุ่น LTS (22+, แนะนำ 24 LTS)** (ครั้งแรกครั้งเดียว) จาก [nodejs.org](https://nodejs.org)
 2. ดับเบิลคลิกไฟล์ตามระบบปฏิบัติการของคุณ:
    - **macOS:** `Start Karaoke.command` *(ครั้งแรกอาจต้องคลิกขวา → Open)*
    - **Windows:** `start-karaoke.bat`
