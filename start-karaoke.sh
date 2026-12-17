@@ -7,6 +7,17 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
+NODE_VER="$(node -v 2>/dev/null || true)"
+NODE_MAJOR="${NODE_VER#v}"
+NODE_MAJOR="${NODE_MAJOR%%.*}"
+case "$NODE_MAJOR" in
+  ''|*[!0-9]*) NODE_MAJOR=0 ;;
+esac
+if [ "$NODE_MAJOR" -gt 0 ] && [ "$NODE_MAJOR" -lt 22 ]; then
+  echo "[!] Warning: Node.js ${NODE_VER} detected. Node.js 22+ (recommended: 24 LTS) is required for full support."
+  echo "    Download from: https://nodejs.org"
+fi
+
 if [ ! -d "node_modules" ]; then
   npm install --no-fund
 fi
