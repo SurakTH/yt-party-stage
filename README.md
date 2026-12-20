@@ -137,6 +137,7 @@
    ```
 2. เปิดหน้าจอทีวี **`http://<server-ip>:3456/tv`** บนเครื่องที่ต่อทีวี (YouTube Premium และเสียงสิริ TTS ทำงานใน Browser ของเครื่องนั้น ไม่ได้รันในคอนเทนเนอร์)
    - *เคล็ดลับสำหรับ Linux Server:* ใน `docker-compose.yml` สามารถสลับไปใช้ `network_mode: host` (และปิดบรรทัด `ports:`) เพื่อให้ QR Code ตรวจจับ LAN IP / Tailscale IP ของเครื่องแม่ให้อัตโนมัติ (หรือตั้งค่า **Custom Host** ในหน้าเว็บแอปหากใช้ Docker Desktop บน macOS/Windows)
+   - *หมายเหตุสำคัญสำหรับ YouTube Error 150:* มือถือแขก (`/`) สแกนผ่านเลข LAN IP ได้ตามปกติ แต่หน้าจอทีวี (`/tv`) ควรเปิดผ่าน **ชื่อโฮสต์** (`http://<hostname>.local:3456/tv`, Tailscale MagicDNS `*.ts.net`, หรือ `http://localhost:3456/tv`) แทนเลข IP ดิบ (`192.168.x.x`) เพราะ YouTube มักบล็อกการฝังคลิปบน raw IP address
 
 > [!CAUTION]
 > **คำแนะนำด้านเครือข่ายที่เชื่อถือได้:** เซิร์ฟเวอร์ทำงานแบบ Local-First บน HTTP (`0.0.0.0:3456`, ไม่มี HTTPS) และค่าเริ่มต้น Host PIN คือ `1234` — ควรใช้งานเฉพาะบน **Wi-Fi บ้าน / LAN ที่เชื่อถือได้ หรือ Tailscale ส่วนตัว** เท่านั้น ห้ามเปิด Port Forward ออกอินเทอร์เน็ตสาธารณะ และควรเปลี่ยนรหัส PIN ก่อนใช้งานกับคนหมู่มาก

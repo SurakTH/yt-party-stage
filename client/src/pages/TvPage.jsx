@@ -56,6 +56,11 @@ import {
   subscribeVoicesChanged,
 } from '../utils/siriVoice.js';
 
+function isRawIpHostname(hostname) {
+  if (!hostname) return false;
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':');
+}
+
 function formatTimer(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return '';
   const clamped = Math.max(0, Math.floor(totalSeconds));
@@ -1082,6 +1087,9 @@ export function TvPage() {
     }
   };
 
+  const isRawIpTvOrigin =
+    typeof window !== 'undefined' && isRawIpHostname(window.location.hostname);
+
   const showHostLockUi = Boolean(
     sessionInfoLoaded && !isLocalHost && state?.settings?.pinEnabled
   );
@@ -1846,11 +1854,33 @@ export function TvPage() {
             >
               <div className="surface-panel" style={{ maxWidth: 480, textAlign: 'center' }}>
                 <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
-                  คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube
+                  คลิปนี้เล่นแบบฝังนอก YouTube ไม่ได้
                 </h2>
-                <p style={{ color: 'var(--text-mist)', margin: '0 0 20px' }}>
+                <p style={{ color: 'var(--text-mist)', margin: '0 0 10px' }}>
                   {embedError.title || activeSlot.title}
                 </p>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)', marginBottom: 14 }}>
+                  YouTube Error {embedError.code || 150}
+                </div>
+                {isRawIpTvOrigin && [101, 150, 153].includes(Number(embedError.code)) && (
+                  <div
+                    style={{
+                      textAlign: 'left',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.5,
+                      padding: '10px 12px',
+                      marginBottom: 16,
+                      borderRadius: 10,
+                      background: 'rgba(245, 158, 11, 0.14)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      color: 'var(--champagne-bright)',
+                    }}
+                  >
+                    YouTube มักบล็อกการฝังคลิปเมื่อเปิดหน้า <code>/tv</code> ผ่านเลข IP โดยตรง ({window.location.hostname})
+                    — แนะนำเปิดหน้า <code>/tv</code> ผ่าน <code>http://localhost:3456/tv</code>, ชื่อ <code>.local</code>,
+                    หรือ Tailscale MagicDNS (<code>*.ts.net</code>) แทน (มือถือแขกยังสแกนผ่าน LAN IP ได้ตามปกติ)
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
                   <a
                     href={`https://www.youtube.com/watch?v=${embedError.videoId}`}
@@ -2033,13 +2063,39 @@ export function TvPage() {
                 <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
                   {embedError.tooManyErrors
                     ? 'พบคลิปเล่นไม่ได้ติดกัน 3 เพลง'
-                    : 'คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube'}
+                    : 'คลิปนี้เล่นแบบฝังนอก YouTube ไม่ได้'}
                 </h2>
-                <p style={{ color: 'var(--text-mist)', margin: '0 0 20px' }}>
+                <p style={{ color: 'var(--text-mist)', margin: '0 0 10px' }}>
                   {embedError.tooManyErrors
                     ? 'อาจเกิดจากเน็ตสะดุดหรือ YouTube ชะลอการโหลด — หยุดข้ามอัตโนมัติชั่วคราวเพื่อให้คุณเลือกเอง'
                     : nowPlaying.title}
                 </p>
+                {!embedError.tooManyErrors && (
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)', marginBottom: 14 }}>
+                    YouTube Error {embedError.code || 150}
+                  </div>
+                )}
+                {isRawIpTvOrigin &&
+                  !embedError.tooManyErrors &&
+                  [101, 150, 153].includes(Number(embedError.code)) && (
+                    <div
+                      style={{
+                        textAlign: 'left',
+                        fontSize: '0.8rem',
+                        lineHeight: 1.5,
+                        padding: '10px 12px',
+                        marginBottom: 16,
+                        borderRadius: 10,
+                        background: 'rgba(245, 158, 11, 0.14)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        color: 'var(--champagne-bright)',
+                      }}
+                    >
+                      YouTube มักบล็อกการฝังคลิปเมื่อเปิดหน้า <code>/tv</code> ผ่านเลข IP โดยตรง ({window.location.hostname})
+                      — แนะนำเปิดหน้า <code>/tv</code> ผ่าน <code>http://localhost:3456/tv</code>, ชื่อ <code>.local</code>,
+                      หรือ Tailscale MagicDNS (<code>*.ts.net</code>) แทน (มือถือแขกยังสแกนผ่าน LAN IP ได้ตามปกติ)
+                    </div>
+                  )}
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
                   {embedError.tooManyErrors && (
                     <button
