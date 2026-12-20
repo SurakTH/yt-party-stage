@@ -9,11 +9,14 @@
 - **Core Cross-Platform Engine (ต้องรันได้ทั้ง macOS, Windows, Linux):**
   - `server/`, `client/`, `tests/`, `start-karaoke.bat`, `start-karaoke.sh`, `Start Karaoke.command`
   - **ห้าม** เพิ่ม npm dependency ที่ผูกกับ macOS หรือ native C++ เฉพาะ OS ลงใน `package.json` หลักโดยเด็ดขาด
-- **macOS & Windows Controller Add-ons (ตัวครอบเสริมสำหรับ Desktop):**
+- **macOS, Windows & Linux Controller Add-ons (ตัวครอบเสริมสำหรับ Desktop):**
   - โค้ดทั้งหมดของแอป Mac (SwiftUI, `Info.plist`, build scripts, icon generator) ต้องอยู่ภายในโฟลเดอร์ `macos/` เท่านั้น
   - โค้ดทั้งหมดของแอป Windows (C# / WPF, `.sln`, build scripts, icon generator) ต้องอยู่ภายในโฟลเดอร์ `windows/` เท่านั้น
+  - โค้ดทั้งหมดของแอป Linux (C# / Avalonia UI, `.sln`, build scripts, icon generator, ฟอนต์ไทย) ต้องอยู่ภายในโฟลเดอร์ `linux/` เท่านั้น
 - **Build Outputs (ห้าม commit เข้า Git):**
-  - `dist-macos/`, `macos/build/`, `dist-windows/`, `windows/build/`, `client/dist/`, `data/` ถูกตั้งค่าไว้ใน `.gitignore` แล้ว
+  - `dist-macos/`, `macos/build/`, `dist-windows/`, `windows/build/`, `dist-linux/`, `linux/build/`, `client/dist/`, `data/` ถูกตั้งค่าไว้ใน `.gitignore` แล้ว
+- **License & Notices:**
+  - หากมีการเพิ่มหรือเปลี่ยน runtime, library, ฟอนต์ หรือ production dependency ที่ถูกแพ็กไปกับแอป ต้องอัปเดต `THIRD_PARTY_NOTICES.md` ให้ตรงกันเสมอ
 
 ---
 

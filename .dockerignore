@@ -1,0 +1,23 @@
+.git
+.github
+node_modules
+client/node_modules
+client/dist
+data
+macos
+windows
+linux
+dist-macos
+dist-windows
+dist-linux
+Casks
+docs
+tests
+scripts
+*.log
+.DS_Store
+Start Karaoke.command
+start-karaoke.*
+AGENTS.md
+CONTRIBUTING.md
+CHANGELOG.md

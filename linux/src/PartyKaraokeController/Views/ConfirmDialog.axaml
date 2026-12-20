@@ -1,0 +1,40 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PartyKaraokeController.Views.ConfirmDialog"
+        Width="430"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Background="#202020"
+        Title="ยืนยันการดำเนินการ">
+  <Border Padding="22"
+          BorderBrush="#26FFFFFF"
+          BorderThickness="1">
+    <StackPanel Spacing="14">
+      <TextBlock x:Name="TitleText"
+                 Text="ยืนยัน"
+                 FontSize="16.5"
+                 FontWeight="Bold"
+                 Foreground="#FFFFFF" />
+      <TextBlock x:Name="MessageText"
+                 Text=""
+                 FontSize="13"
+                 LineHeight="20"
+                 TextWrapping="Wrap"
+                 Foreground="#D1D5DB" />
+      <StackPanel Orientation="Horizontal"
+                  HorizontalAlignment="Right"
+                  Spacing="10"
+                  Margin="0,6,0,0">
+        <Button x:Name="CancelButton"
+                Classes="secondary-dark"
+                Content="ยกเลิก"
+                Click="CancelButton_Click" />
+        <Button x:Name="ConfirmButton"
+                Classes="danger-btn"
+                Content="ยืนยัน"
+                Click="ConfirmButton_Click" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

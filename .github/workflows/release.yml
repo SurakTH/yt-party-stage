@@ -23,12 +23,12 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -64,15 +64,15 @@ jobs:
   build-macos:
     name: Build macOS DMG
     needs: verify-core
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Setup Node.js 24 (arm64)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '24'
           architecture: 'arm64'
@@ -102,7 +102,7 @@ jobs:
         run: cp dist-macos/SHA256SUMS.txt dist-macos/SHA256SUMS-macos.txt
 
       - name: Upload macOS build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-macos
           if-no-files-found: error
@@ -116,12 +116,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -130,7 +130,7 @@ jobs:
             client/package-lock.json
 
       - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
@@ -146,7 +146,7 @@ jobs:
         run: npm run build:win
 
       - name: Upload Windows build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: release-windows
           if-no-files-found: error
@@ -154,18 +154,66 @@ jobs:
             dist-windows/Party-Karaoke-*.zip
             dist-windows/SHA256SUMS-windows.txt
 
-  publish-release:
-    name: Publish GitHub Release (All Assets)
-    needs: [verify-core, build-macos, build-windows]
+  build-linux:
+    name: Build Linux DEB & Portable TAR.GZ
+    needs: verify-core
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Ensure fontconfig is available for Skia headless tests
+        run: dpkg -s libfontconfig1 >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libfontconfig1)
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+
+      - name: Run C# Avalonia controller tests
+        run: dotnet test linux/PartyKaraokeController.sln -c Release
+
+      - name: Build Linux Controller (.deb + .tar.gz)
+        run: npm run build:linux
+
+      - name: Upload Linux build artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-linux
+          if-no-files-found: error
+          path: |
+            dist-linux/party-karaoke_*_amd64.deb
+            dist-linux/Party-Karaoke-*-linux-x64.tar.gz
+            dist-linux/SHA256SUMS-linux.txt
+
+  publish-release:
+    name: Publish GitHub Release (All Assets)
+    needs: [verify-core, build-macos, build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Download built artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: release-*
           path: release-assets
@@ -176,6 +224,8 @@ jobs:
           ls -la release-assets
           compgen -G "release-assets/Party-Karaoke-*-arm64.dmg" >/dev/null
           compgen -G "release-assets/Party-Karaoke-*-win-x64.zip" >/dev/null
+          compgen -G "release-assets/party-karaoke_*_amd64.deb" >/dev/null
+          compgen -G "release-assets/Party-Karaoke-*-linux-x64.tar.gz" >/dev/null
 
       - name: Extract release notes from CHANGELOG.md
         env:
@@ -202,6 +252,10 @@ jobs:
               "### Windows Controller App (`Party Karaoke.exe`)",
               "- สำหรับ Windows 10/11 (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-win-x64.zip` แล้วแตกไฟล์เปิด `Party Karaoke.exe` ได้ทันที (ไม่ต้องลง Node.js หรือ .NET)",
               "- หาก SmartScreen แจ้งเตือนครั้งแรก ให้กด **More info → Run anyway**",
+              "",
+              "### Linux Controller App (`party-karaoke`)",
+              "- สำหรับ Ubuntu / Debian / Linux Mint (x64): ดาวน์โหลด `party-karaoke_" + ver + "_amd64.deb` แล้วติดตั้งด้วย `sudo apt install ./party-karaoke_" + ver + "_amd64.deb`",
+              "- สำหรับ Distro อื่นๆ (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-linux-x64.tar.gz` แล้วแตกไฟล์รัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)",
             ].join("\n");
             fs.writeFileSync("/tmp/release-notes.md", body + "\n" + notes + "\n");
           '

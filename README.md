@@ -10,6 +10,7 @@
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Realtime-010101?style=for-the-badge&logo=socketdotio&logoColor=white)
 ![Local-First](https://img.shields.io/badge/Network-LAN%20%2B%20Tailscale-F6D27E?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/Tests-36%20Passed-34D399?style=for-the-badge)
+![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
 
 <br/>
 
@@ -121,6 +122,25 @@
 2. ดับเบิลคลิกเปิด **`Party Karaoke.exe`** แล้วกดปุ่ม **เริ่มเซิร์ฟเวอร์** (หาก Windows SmartScreen แจ้งเตือนครั้งแรก กด *More info → Run anyway*)
 3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับทั้งโหมดปกติและเต็มจอ Kiosk) พร้อม System Tray, กัน Windows หลับ, และตัวช่วยเปิด Windows Firewall *(ดูรายละเอียดเพิ่มเติมใน [windows/README.md](windows/README.md))*
 
+#### 🐧 Linux App (`party-karaoke` — Ubuntu/Debian & Distro อื่นๆ, ไม่ต้องลง Node.js)
+1. **Ubuntu / Debian / Mint / Pop!_OS:** ดาวน์โหลด `party-karaoke_*_amd64.deb` จากหน้า **GitHub Releases** แล้วติดตั้งด้วย `sudo apt install ./party-karaoke_*_amd64.deb`
+2. **Distro อื่นๆ (x64):** ดาวน์โหลด `Party-Karaoke-*-linux-x64.tar.gz` แล้วแตกไฟล์รัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)
+3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับ Kiosk), กันเครื่องหลับด้วย `systemd-inhibit`, และ System Tray *(ดูรายละเอียดเพิ่มเติมใน [linux/README.md](linux/README.md))*
+
+> [!NOTE]
+> **สำหรับ Linux Server / Headless (ไม่มีหน้าจอ):** แอป `party-karaoke` (`.deb`/`.tar.gz`) เป็น **Desktop GUI** (ต้องมี X11/Wayland) หากต้องการรันบน Headless Linux Server หรือ Docker ให้รัน Core Engine ตรงๆ ด้วย `npm start`, `./start-karaoke.sh`, หรือ Docker Compose ด้านล่าง แล้วเปิด `http://<server-ip>:3456/tv` จากเครื่องอื่นที่มี Browser แทน
+
+#### 🐳 Docker (Linux Server / Homelab / NAS)
+1. สั่ง build และรันเซิร์ฟเวอร์ด้วย Docker Compose:
+   ```bash
+   docker compose up -d --build
+   ```
+2. เปิดหน้าจอทีวี **`http://<server-ip>:3456/tv`** บนเครื่องที่ต่อทีวี (YouTube Premium และเสียงสิริ TTS ทำงานใน Browser ของเครื่องนั้น ไม่ได้รันในคอนเทนเนอร์)
+   - *เคล็ดลับสำหรับ Linux Server:* ใน `docker-compose.yml` สามารถสลับไปใช้ `network_mode: host` (และปิดบรรทัด `ports:`) เพื่อให้ QR Code ตรวจจับ LAN IP / Tailscale IP ของเครื่องแม่ให้อัตโนมัติ (หรือตั้งค่า **Custom Host** ในหน้าเว็บแอปหากใช้ Docker Desktop บน macOS/Windows)
+
+> [!CAUTION]
+> **คำแนะนำด้านเครือข่ายที่เชื่อถือได้:** เซิร์ฟเวอร์ทำงานแบบ Local-First บน HTTP (`0.0.0.0:3456`, ไม่มี HTTPS) และค่าเริ่มต้น Host PIN คือ `1234` — ควรใช้งานเฉพาะบน **Wi-Fi บ้าน / LAN ที่เชื่อถือได้ หรือ Tailscale ส่วนตัว** เท่านั้น ห้ามเปิด Port Forward ออกอินเทอร์เน็ตสาธารณะ และควรเปลี่ยนรหัส PIN ก่อนใช้งานกับคนหมู่มาก
+
 #### 💻 รันจากสคริปต์ (macOS / Windows / Linux)
 1. ติดตั้ง **Node.js รุ่น LTS (22+, แนะนำ 24 LTS)** (ครั้งแรกครั้งเดียว) จาก [nodejs.org](https://nodejs.org)
 2. ดับเบิลคลิกไฟล์ตามระบบปฏิบัติการของคุณ:
@@ -143,6 +163,9 @@ npm run build:mac      # สร้าง Party Karaoke.app + DMG (เฉพา�
 npm run build:mac:engine # อัปเดตเฉพาะ Engine ข้างใน .app เดิมอย่างรวดเร็ว
 npm run build:win      # สร้าง Party Karaoke.exe + Portable ZIP (เฉพาะ Windows x64)
 npm run build:win:engine # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอป Windows เดิมอย่างรวดเร็ว
+npm run test:linux     # รัน C# Avalonia Unit & Headless Visual Tests ฝั่ง Linux
+npm run build:linux    # สร้าง party-karaoke + .deb + .tar.gz (เฉพาะ Linux x64)
+npm run build:linux:engine # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอป Linux เดิมอย่างรวดเร็ว
 ```
 
 ---
@@ -150,6 +173,7 @@ npm run build:win:engine # อัปเดตเฉพาะ Engine ข้าง
 ## 📱 การรองรับอุปกรณ์ & หมายเหตุเรื่องความละเอียดวิดีโอ
 
 - **มือถือที่ใช้ได้:** รองรับทั้ง **iPhone (iOS Safari)** และ **Android (Chrome)** เต็มรูปแบบ สามารถคัดลอกลิงก์หรือกดแชร์ข้อความจากแอป YouTube / LINE มาวางในช่องค้นหาได้ทันที
+- **YouTube Premium & Browser Session:** หน้าจอทีวี `/tv` เล่นวิดีโอผ่าน Official YouTube IFrame Player ในเบราว์เซอร์หลักของคุณโดยตรง (Chrome / Safari / Edge) หากล็อกอิน **YouTube Premium** ไว้ในเบราว์เซอร์นั้นอยู่แล้วจะร้องยาวไม่มีโฆษณาคั่นทันที — **ตัวแอปไม่ขอรหัสผ่าน ไม่เก็บ และไม่อ่าน Cookie YouTube** (หากไม่มี Premium ก็ใช้งานได้ปกติตามเงื่อนไขของ YouTube)
 - **ความละเอียดวิดีโอ (Video Quality):** YouTube ยกเลิกคำสั่ง `setPlaybackQuality` ใน IFrame Player API แล้ว เพื่อให้สอดคล้องกับนโยบาย YouTube และไม่เสี่ยงถูกบล็อก ระบบจึงปล่อยให้ YouTube Player เลือกความละเอียด **Auto** ตามความเร็วอินเทอร์เน็ตและขนาดหน้าจอโดยอัตโนมัติ
 
 ---
@@ -176,4 +200,13 @@ npm run build:win:engine # อัปเดตเฉพาะ Engine ข้าง
 | 🏗️ **[สถาปัตยกรรมระบบ & นักพัฒนา](docs/architecture.md)** | แผนภาพระบบ, โครงสร้างไฟล์, REST API, Socket.IO Events ทั้งหมด, และกลไกภายใน |
 | 🍎 **[คู่มือ macOS Controller App](macos/README.md)** | โครงสร้าง `Party Karaoke.app`, คำสั่ง `build:mac*`, Dev Loop, และการ Sign |
 | 🪟 **[คู่มือ Windows Controller App](windows/README.md)** | โครงสร้าง `Party Karaoke.exe`, คำสั่ง `build:win*`, System Tray, และ Firewall |
+| 🐧 **[คู่มือ Linux Controller App](linux/README.md)** | โครงสร้าง `party-karaoke` (Avalonia UI), ติดตั้ง `.deb`/`.tar.gz`, และคำสั่ง `build:linux*` |
 | 📋 **[กติกาโปรเจกต์ & Release Checklist](CONTRIBUTING.md)** | ขอบเขตโฟลเดอร์, สัญญา API, การปรับเลขเวอร์ชัน, และขั้นตอนออกเวอร์ชัน |
+
+---
+
+## 📄 License
+
+โปรเจกต์นี้เผยแพร่ภายใต้สัญญาอนุญาต **[MIT License](LICENSE)** — Copyright (c) 2026 SurakTH
+
+รายละเอียดไลบรารีและฟอนต์บุคคลที่สามที่แจกจ่ายพร้อมแอปพลิเคชันดูได้ที่ [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

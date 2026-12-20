@@ -1,0 +1,32 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{8A6D4C22-4C11-4E9B-8A10-3E3A7F9B1001}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{8A6D4C22-4C11-4E9B-8A10-3E3A7F9B1002}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PartyKaraokeController", "src\PartyKaraokeController\PartyKaraokeController.csproj", "{B74D2E41-5E10-4D32-9F80-2F24A9A61001}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PartyKaraokeController.Tests", "tests\PartyKaraokeController.Tests\PartyKaraokeController.Tests.csproj", "{B74D2E41-5E10-4D32-9F80-2F24A9A61002}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61001}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61001}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61001}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61002}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61002}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61002}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61001} = {8A6D4C22-4C11-4E9B-8A10-3E3A7F9B1001}
+		{B74D2E41-5E10-4D32-9F80-2F24A9A61002} = {8A6D4C22-4C11-4E9B-8A10-3E3A7F9B1002}
+	EndGlobalSection
+EndGlobal

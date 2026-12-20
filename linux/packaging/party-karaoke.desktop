@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Party Karaoke
+Comment=Local-first Party Karaoke, MV Queue & Auto-Schedule TV Controller
+Exec=/usr/bin/party-karaoke
+Icon=party-karaoke
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+StartupWMClass=party-karaoke

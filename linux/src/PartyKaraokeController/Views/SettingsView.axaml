@@ -1,0 +1,303 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PartyKaraokeController.Views.SettingsView">
+  <DockPanel LastChildFill="True">
+
+    <!-- Sticky Bottom Save Bar -->
+    <Border DockPanel.Dock="Bottom"
+            Background="{StaticResource SidebarBgBrush}"
+            BorderBrush="{StaticResource BorderSubtleBrush}"
+            BorderThickness="0,1,0,0"
+            Padding="26,14">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="ValidationErrorText"
+                   Grid.Column="0"
+                   Text=""
+                   FontSize="12"
+                   Foreground="{StaticResource DangerBrush}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   Margin="0,0,16,0" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+          <Button Classes="secondary-dark"
+                  Content="คืนค่าเดิม"
+                  Click="ResetDraftButton_Click" />
+          <Button Classes="primary-gold"
+                  Content="บันทึกการตั้งค่า"
+                  Click="SaveSettingsButton_Click" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="26,22,26,26" Spacing="14">
+
+        <!-- Header & Sub-tabs -->
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0">
+            <TextBlock Text="ตั้งค่า &amp; ข้อมูล"
+                       FontSize="21"
+                       FontWeight="Bold"
+                       Foreground="#FFFFFF" />
+            <TextBlock Text="ปรับแต่งพอร์ต พฤติกรรมบน Linux, YouTube API Key และการจัดการข้อมูล"
+                       FontSize="12.5"
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       Margin="0,3,0,0" />
+          </StackPanel>
+
+          <Border Grid.Column="1"
+                  VerticalAlignment="Center"
+                  Background="#14FFFFFF"
+                  CornerRadius="9"
+                  Padding="4">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Button x:Name="SubTabGeneralBtn"
+                      Classes="subtab-active"
+                      Content="ทั่วไป"
+                      Click="SubTabGeneral_Click" />
+              <Button x:Name="SubTabAdvancedBtn"
+                      Classes="subtab-inactive"
+                      Content="ขั้นสูง"
+                      Click="SubTabAdvanced_Click" />
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Feedback Banner -->
+        <Border x:Name="FeedbackBanner"
+                IsVisible="False"
+                Background="{StaticResource SuccessBgBrush}"
+                BorderBrush="{StaticResource SuccessBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12,9">
+          <TextBlock x:Name="FeedbackText"
+                     FontSize="12.5"
+                     Foreground="{StaticResource SuccessBrush}"
+                     TextWrapping="Wrap" />
+        </Border>
+
+        <!-- SUB-TAB 1: GENERAL -->
+        <StackPanel x:Name="GeneralTabPanel" Spacing="14">
+
+          <!-- Connection & Linux Behavior -->
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <TextBlock Text="การเชื่อมต่อ &amp; พฤติกรรมบน Linux"
+                         FontSize="14.5"
+                         FontWeight="SemiBold"
+                         Foreground="#FFFFFF" />
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                  <TextBlock Text="พอร์ตเซิร์ฟเวอร์ (Port)" FontSize="13.5" Foreground="#FFFFFF" />
+                  <TextBlock Text="ค่าเริ่มต้น 3456 (ช่วงที่รองรับ 1024–65535)" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+                <TextBox x:Name="PortTextBox"
+                         Grid.Column="1"
+                         Classes="dark-input"
+                         FontFamily="{StaticResource MonoFont}"
+                         Width="110"
+                         TextAlignment="Right"
+                         Text="3456" />
+              </Grid>
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                  <TextBlock Text="เปิดหน้าจอทีวี (/tv) อัตโนมัติเมื่อเริ่มเซิร์ฟเวอร์" FontSize="13" Foreground="#FFFFFF" />
+                  <TextBlock Text="เปิดผ่าน Browser หลักของระบบด้วย xdg-open" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="AutoOpenTvToggle" Grid.Column="1" Classes="dark-toggle" />
+              </Grid>
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                  <TextBlock Text="เริ่มเซิร์ฟเวอร์อัตโนมัติเมื่อเปิดแอป" FontSize="13" Foreground="#FFFFFF" />
+                  <TextBlock Text="เหมาะสำหรับเครื่องต่อทีวีประจำห้องนั่งเล่น" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="AutoStartToggle" Grid.Column="1" Classes="dark-toggle" />
+              </Grid>
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                  <TextBlock Text="กันเครื่องหลับระหว่างเปิดเซิร์ฟเวอร์" FontSize="13" Foreground="#FFFFFF" />
+                  <TextBlock Text="ใช้ systemd-inhibit (--what=idle:sleep) อัตโนมัติ" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="PreventSleepToggle" Grid.Column="1" Classes="dark-toggle" />
+              </Grid>
+
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                  <TextBlock Text="ซ่อนลง System Tray เมื่อกดปิดหน้าต่าง" FontSize="13" Foreground="#FFFFFF" />
+                  <TextBlock Text="ค่าเริ่มต้นปิดไว้เพื่อความปลอดภัยบน GNOME ที่ไม่มี Tray Extension" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                </StackPanel>
+                <ToggleSwitch x:Name="MinimizeToTrayToggle" Grid.Column="1" Classes="dark-toggle" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- YouTube API Key Card -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="YouTube Data API v3 Key (ตัวเลือกเสริม)"
+                           FontSize="14.5"
+                           FontWeight="SemiBold"
+                           Foreground="#FFFFFF"
+                           VerticalAlignment="Center" />
+                <Border x:Name="ApiModeBadge"
+                        Grid.Column="1"
+                        Background="{StaticResource AccentGoldSoftBrush}"
+                        BorderBrush="{StaticResource AccentGoldBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="99"
+                        Padding="10,3">
+                  <TextBlock x:Name="ApiModeBadgeText"
+                             Text="โหมด Scrape Guard"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="{StaticResource AccentGoldTextBrush}" />
+                </Border>
+              </Grid>
+
+              <TextBlock Text="บันทึกแบบสิทธิ์ไฟล์ 0600 ใน ~/.config/party-karaoke/controller-config.json (เฉพาะผู้ใช้ของคุณอ่านได้)"
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         TextWrapping="Wrap" />
+
+              <Grid ColumnDefinitions="*,10,Auto">
+                <TextBox x:Name="ApiKeyTextBox"
+                         Grid.Column="0"
+                         Classes="dark-input"
+                         FontFamily="{StaticResource MonoFont}"
+                         PasswordChar="•"
+                         Watermark="AIzaSy... (เว้นว่างเพื่อใช้โหมด Scrape Guard)" />
+                <Button x:Name="ToggleApiKeyVisibilityBtn"
+                        Grid.Column="2"
+                        Classes="secondary-dark"
+                        Content="แสดง"
+                        Click="ToggleApiKeyVisibility_Click" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- Data Management Card -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Text="ข้อมูลผู้ใช้ &amp; Persistence (XDG)"
+                         FontSize="14.5"
+                         FontWeight="SemiBold"
+                         Foreground="#FFFFFF" />
+              <TextBlock x:Name="DataDirPathText"
+                         Text="~/.local/share/party-karaoke/data"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="11.5"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         TextTrimming="CharacterEllipsis" />
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Button Classes="secondary-dark"
+                        Content="เปิดโฟลเดอร์ข้อมูล"
+                        Click="OpenDataFolder_Click" />
+                <Button Classes="danger-btn"
+                        Content="ล้างข้อมูลคิว &amp; ตาราง"
+                        Click="ResetData_Click" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- SUB-TAB 2: ADVANCED -->
+        <StackPanel x:Name="AdvancedTabPanel" IsVisible="False" Spacing="14">
+
+          <!-- Engine Source -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Text="แหล่ง Engine (สำหรับพัฒนา / ทดสอบ)"
+                         FontSize="14.5"
+                         FontWeight="SemiBold"
+                         Foreground="#FFFFFF" />
+
+              <StackPanel Orientation="Horizontal" Spacing="18">
+                <RadioButton x:Name="EngineBundledRadio"
+                             GroupName="EngineSource"
+                             Content="ในตัวแอป (Bundled)"
+                             IsChecked="True"
+                             Checked="EngineModeRadio_Changed" />
+                <RadioButton x:Name="EngineCustomRadio"
+                             GroupName="EngineSource"
+                             Content="โฟลเดอร์ภายนอก (Custom)"
+                             Checked="EngineModeRadio_Changed" />
+              </StackPanel>
+
+              <Grid x:Name="CustomEnginePathRow" ColumnDefinitions="*,10,Auto" IsVisible="False">
+                <TextBox x:Name="CustomEnginePathTextBox"
+                         Grid.Column="0"
+                         Classes="dark-input"
+                         FontFamily="{StaticResource MonoFont}"
+                         Watermark="/path/to/yt-party-stage" />
+                <Button Grid.Column="2"
+                        Classes="secondary-dark"
+                        Content="เลือกโฟลเดอร์..."
+                        Click="BrowseEngineFolder_Click" />
+              </Grid>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="Custom Environment Variables (บรรทัดละ 1 ค่า รูปแบบ KEY=VALUE)"
+                           FontSize="12"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+                <TextBox x:Name="CustomEnvVarsTextBox"
+                         Classes="dark-input"
+                         FontFamily="{StaticResource MonoFont}"
+                         AcceptsReturn="True"
+                         MinHeight="72"
+                         Watermark="# ตัวอย่าง&#10;# HOST_PIN=5678" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Version & Updates -->
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <TextBlock Text="ข้อมูลเวอร์ชัน &amp; อัปเดต"
+                         FontSize="14.5"
+                         FontWeight="SemiBold"
+                         Foreground="#FFFFFF" />
+
+              <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Controller App" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <TextBlock x:Name="InfoAppVersionText" Grid.Row="0" Grid.Column="1" Text="v2.3.2" FontFamily="{StaticResource MonoFont}" FontSize="12.5" Margin="0,2" />
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Active Engine" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <TextBlock x:Name="InfoEngineVersionText" Grid.Row="1" Grid.Column="1" Text="v2.3.2" FontFamily="{StaticResource MonoFont}" FontSize="12.5" Margin="0,2" />
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="Node.js Runtime" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2" />
+                <TextBlock x:Name="InfoNodeRuntimeText" Grid.Row="2" Grid.Column="1" Text="Bundled Node.js (in app)" FontFamily="{StaticResource MonoFont}" FontSize="12" Margin="0,2" />
+              </Grid>
+
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
+                <Button x:Name="CheckUpdateButton"
+                        Classes="secondary-dark"
+                        Content="ตรวจสอบเวอร์ชันใหม่"
+                        Click="CheckUpdateButton_Click" />
+                <Button x:Name="OpenReleasePageButton"
+                        Classes="primary-gold"
+                        Content="เปิดหน้าดาวน์โหลด"
+                        IsVisible="False"
+                        Click="OpenReleasePageButton_Click" />
+              </StackPanel>
+
+              <TextBlock x:Name="UpdateStatusText"
+                         Text=""
+                         FontSize="12"
+                         Foreground="{StaticResource TextSecondaryBrush}"
+                         TextWrapping="Wrap"
+                         IsVisible="False" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>
