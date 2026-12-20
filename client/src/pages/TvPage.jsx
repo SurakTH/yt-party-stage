@@ -61,6 +61,20 @@ function isRawIpHostname(hostname) {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':');
 }
 
+function isLoopbackHostname(hostname) {
+  if (!hostname) return false;
+  const h = String(hostname).toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+}
+
+function getEmbedErrorHeading(embedError) {
+  if (embedError?.tooManyErrors) return 'พบคลิปเล่นไม่ได้ติดกัน 3 เพลง';
+  const code = Number(embedError?.code);
+  if (code === 5) return 'เครื่องเล่น HTML5 ของ YouTube ขัดข้อง';
+  if (code === 100) return 'ไม่พบคลิปนี้หรือถูกตั้งเป็นส่วนตัว';
+  return 'คลิปนี้เล่นแบบฝังนอก YouTube ไม่ได้';
+}
+
 function formatTimer(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return '';
   const clamped = Math.max(0, Math.floor(totalSeconds));
@@ -1089,6 +1103,10 @@ export function TvPage() {
 
   const isRawIpTvOrigin =
     typeof window !== 'undefined' && isRawIpHostname(window.location.hostname);
+  const isInsecureRemoteTvOrigin =
+    typeof window !== 'undefined' &&
+    window.location.protocol !== 'https:' &&
+    !isLoopbackHostname(window.location.hostname);
 
   const showHostLockUi = Boolean(
     sessionInfoLoaded && !isLocalHost && state?.settings?.pinEnabled
@@ -1854,7 +1872,7 @@ export function TvPage() {
             >
               <div className="surface-panel" style={{ maxWidth: 480, textAlign: 'center' }}>
                 <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
-                  คลิปนี้เล่นแบบฝังนอก YouTube ไม่ได้
+                  {getEmbedErrorHeading(embedError)}
                 </h2>
                 <p style={{ color: 'var(--text-mist)', margin: '0 0 10px' }}>
                   {embedError.title || activeSlot.title}
@@ -1877,8 +1895,28 @@ export function TvPage() {
                     }}
                   >
                     YouTube มักบล็อกการฝังคลิปเมื่อเปิดหน้า <code>/tv</code> ผ่านเลข IP โดยตรง ({window.location.hostname})
-                    — แนะนำเปิดหน้า <code>/tv</code> ผ่าน <code>http://localhost:3456/tv</code>, ชื่อ <code>.local</code>,
-                    หรือ Tailscale MagicDNS (<code>*.ts.net</code>) แทน (มือถือแขกยังสแกนผ่าน LAN IP ได้ตามปกติ)
+                    — แนะนำเปิดหน้า <code>/tv</code> ผ่าน <code>http://localhost:3456/tv</code>, HTTPS (เช่น <code>tailscale serve</code>),
+                    หรือ SSH Tunnel (<code>ssh -L 3456:127.0.0.1:3456</code>) แทน (มือถือแขกยังเข้าผ่าน LAN IP ได้ปกติ)
+                  </div>
+                )}
+                {!isRawIpTvOrigin && Number(embedError.code) === 5 && (
+                  <div
+                    style={{
+                      textAlign: 'left',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.5,
+                      padding: '10px 12px',
+                      marginBottom: 16,
+                      borderRadius: 10,
+                      background: 'rgba(245, 158, 11, 0.14)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      color: 'var(--champagne-bright)',
+                    }}
+                  >
+                    Error 5 มักเกิดตอน YouTube โหลดโฆษณาหรือตัวบล็อกโฆษณาขัดจังหวะ
+                    {isInsecureRemoteTvOrigin
+                      ? ' โดยเฉพาะเมื่อเปิดผ่าน HTTP นอก localhost (เช่น .local หรือ nip.io) — แนะนำใช้ http://localhost:3456/tv, HTTPS (tailscale serve), หรือ SSH Tunnel แทน'
+                      : ' — ลองกดเริ่มใหม่หรือปิดส่วนขยายบล็อกโฆษณาชั่วคราว'}
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -2061,9 +2099,7 @@ export function TvPage() {
             >
               <div className="surface-panel" style={{ maxWidth: 480, textAlign: 'center' }}>
                 <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
-                  {embedError.tooManyErrors
-                    ? 'พบคลิปเล่นไม่ได้ติดกัน 3 เพลง'
-                    : 'คลิปนี้เล่นแบบฝังนอก YouTube ไม่ได้'}
+                  {getEmbedErrorHeading(embedError)}
                 </h2>
                 <p style={{ color: 'var(--text-mist)', margin: '0 0 10px' }}>
                   {embedError.tooManyErrors
@@ -2092,16 +2128,39 @@ export function TvPage() {
                       }}
                     >
                       YouTube มักบล็อกการฝังคลิปเมื่อเปิดหน้า <code>/tv</code> ผ่านเลข IP โดยตรง ({window.location.hostname})
-                      — แนะนำเปิดหน้า <code>/tv</code> ผ่าน <code>http://localhost:3456/tv</code>, ชื่อ <code>.local</code>,
-                      หรือ Tailscale MagicDNS (<code>*.ts.net</code>) แทน (มือถือแขกยังสแกนผ่าน LAN IP ได้ตามปกติ)
+                      — แนะนำเปิดหน้า <code>/tv</code> ผ่าน <code>http://localhost:3456/tv</code>, HTTPS (เช่น <code>tailscale serve</code>),
+                      หรือ SSH Tunnel (<code>ssh -L 3456:127.0.0.1:3456</code>) แทน (มือถือแขกยังเข้าผ่าน LAN IP ได้ปกติ)
+                    </div>
+                  )}
+                {!isRawIpTvOrigin &&
+                  !embedError.tooManyErrors &&
+                  Number(embedError.code) === 5 && (
+                    <div
+                      style={{
+                        textAlign: 'left',
+                        fontSize: '0.8rem',
+                        lineHeight: 1.5,
+                        padding: '10px 12px',
+                        marginBottom: 16,
+                        borderRadius: 10,
+                        background: 'rgba(245, 158, 11, 0.14)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        color: 'var(--champagne-bright)',
+                      }}
+                    >
+                      Error 5 มักเกิดตอน YouTube โหลดโฆษณาหรือตัวบล็อกโฆษณาขัดจังหวะ
+                      {isInsecureRemoteTvOrigin
+                        ? ' โดยเฉพาะเมื่อเปิดผ่าน HTTP นอก localhost (เช่น .local หรือ nip.io) — แนะนำใช้ http://localhost:3456/tv, HTTPS (tailscale serve), หรือ SSH Tunnel แทน'
+                        : ' — ลองกดลองเล่นใหม่หรือปิดส่วนขยายบล็อกโฆษณาชั่วคราว'}
                     </div>
                   )}
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-                  {embedError.tooManyErrors && (
+                  {(embedError.tooManyErrors || Number(embedError.code) === 5) && (
                     <button
                       type="button"
                       className="btn-secondary"
                       onClick={() => {
+                        if (!requireHostUnlock()) return;
                         consecutiveErrorsRef.current = 0;
                         sendPlayerCmd('replay');
                         setEmbedError(null);

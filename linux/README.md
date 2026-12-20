@@ -7,7 +7,7 @@
 ## 1. ขอบเขตโค้ด & สถาปัตยกรรม
 
 > [!NOTE]
-> **Desktop GUI vs Headless Linux Server:** แอป `party-karaoke` (`.deb`/`.tar.gz`) เป็น **Desktop GUI** ที่ต้องใช้ X11 หรือ Wayland หากใช้งานบน **Headless Linux Server (SSH/VPS/Docker)** ให้รัน Core Engine โดยตรงด้วย `npm start`, `node server/index.js`, หรือ `docker compose up -d --build` แล้วเปิด `/tv` ผ่าน **ชื่อโฮสต์** (`http://<hostname>.local:3456/tv`, Tailscale MagicDNS `*.ts.net`, หรือ `http://localhost:3456/tv`) แทนเลข IP ดิบเพื่อป้องกัน YouTube Error 150 (มือถือแขกยังเข้าผ่าน LAN IP ได้ปกติ)
+> **Desktop GUI vs Headless Linux Server:** แอป `party-karaoke` (`.deb`/`.tar.gz`) เป็น **Desktop GUI** ที่ต้องใช้ X11 หรือ Wayland หากใช้งานบน **Headless Linux Server (SSH/VPS/Docker)** ให้รัน Core Engine โดยตรงด้วย `npm start`, `node server/index.js`, หรือ `docker compose up -d --build` แล้วเข้า `/tv` ผ่าน **HTTPS** (`tailscale serve --bg 3456`), **SSH Tunnel** (`ssh -L 3456:127.0.0.1:3456 user@server` → `http://localhost:3456/tv`), หรือเปิดจากเครื่องที่ต่อทีวีโดยตรง — *หลีกเลี่ยงการเปิด `/tv` ผ่าน HTTP IP ดิบ (Error 150) หรือ HTTP `.local`/`nip.io` (ไม่เสถียร มักเจอ Error 5 ตอนโหลดโฆษณา)*
 
 - โค้ด Linux ทั้งหมดอยู่ใน `linux/` แยกขาดจาก Core Engine (`server/`, `client/`, `tests/`), `macos/`, และ `windows/`
 - **ตำแหน่งข้อมูลผู้ใช้ (XDG Persistence):**
