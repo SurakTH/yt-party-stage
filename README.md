@@ -121,6 +121,11 @@
 2. ดับเบิลคลิกเปิด **`Party Karaoke.exe`** แล้วกดปุ่ม **เริ่มเซิร์ฟเวอร์** (หาก Windows SmartScreen แจ้งเตือนครั้งแรก กด *More info → Run anyway*)
 3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับทั้งโหมดปกติและเต็มจอ Kiosk) พร้อม System Tray, กัน Windows หลับ, และตัวช่วยเปิด Windows Firewall *(ดูรายละเอียดเพิ่มเติมใน [windows/README.md](windows/README.md))*
 
+#### 🐧 Linux App (`party-karaoke` — Ubuntu/Debian & Distro อื่นๆ, ไม่ต้องลง Node.js)
+1. **Ubuntu / Debian / Mint / Pop!_OS:** ดาวน์โหลด `party-karaoke_*_amd64.deb` จากหน้า **GitHub Releases** แล้วติดตั้งด้วย `sudo apt install ./party-karaoke_*_amd64.deb`
+2. **Distro อื่นๆ (x64):** ดาวน์โหลด `Party-Karaoke-*-linux-x64.tar.gz` แล้วแตกไฟล์รัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)
+3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับ Kiosk), กันเครื่องหลับด้วย `systemd-inhibit`, และ System Tray *(ดูรายละเอียดเพิ่มเติมใน [linux/README.md](linux/README.md))*
+
 #### 💻 รันจากสคริปต์ (macOS / Windows / Linux)
 1. ติดตั้ง **Node.js รุ่น LTS (22+, แนะนำ 24 LTS)** (ครั้งแรกครั้งเดียว) จาก [nodejs.org](https://nodejs.org)
 2. ดับเบิลคลิกไฟล์ตามระบบปฏิบัติการของคุณ:
@@ -143,6 +148,9 @@ npm run build:mac      # สร้าง Party Karaoke.app + DMG (เฉพา�
 npm run build:mac:engine # อัปเดตเฉพาะ Engine ข้างใน .app เดิมอย่างรวดเร็ว
 npm run build:win      # สร้าง Party Karaoke.exe + Portable ZIP (เฉพาะ Windows x64)
 npm run build:win:engine # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอป Windows เดิมอย่างรวดเร็ว
+npm run test:linux     # รัน C# Avalonia Unit & Headless Visual Tests ฝั่ง Linux
+npm run build:linux    # สร้าง party-karaoke + .deb + .tar.gz (เฉพาะ Linux x64)
+npm run build:linux:engine # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอป Linux เดิมอย่างรวดเร็ว
 ```
 
 ---
@@ -176,4 +184,5 @@ npm run build:win:engine # อัปเดตเฉพาะ Engine ข้าง
 | 🏗️ **[สถาปัตยกรรมระบบ & นักพัฒนา](docs/architecture.md)** | แผนภาพระบบ, โครงสร้างไฟล์, REST API, Socket.IO Events ทั้งหมด, และกลไกภายใน |
 | 🍎 **[คู่มือ macOS Controller App](macos/README.md)** | โครงสร้าง `Party Karaoke.app`, คำสั่ง `build:mac*`, Dev Loop, และการ Sign |
 | 🪟 **[คู่มือ Windows Controller App](windows/README.md)** | โครงสร้าง `Party Karaoke.exe`, คำสั่ง `build:win*`, System Tray, และ Firewall |
+| 🐧 **[คู่มือ Linux Controller App](linux/README.md)** | โครงสร้าง `party-karaoke` (Avalonia UI), ติดตั้ง `.deb`/`.tar.gz`, และคำสั่ง `build:linux*` |
 | 📋 **[กติกาโปรเจกต์ & Release Checklist](CONTRIBUTING.md)** | ขอบเขตโฟลเดอร์, สัญญา API, การปรับเลขเวอร์ชัน, และขั้นตอนออกเวอร์ชัน |

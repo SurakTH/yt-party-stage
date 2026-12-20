@@ -14,3 +14,9 @@ windows/src/*/bin/
 windows/src/*/obj/
 windows/tests/*/bin/
 windows/tests/*/obj/
+dist-linux/
+linux/build/
+linux/src/*/bin/
+linux/src/*/obj/
+linux/tests/*/bin/
+linux/tests/*/obj/

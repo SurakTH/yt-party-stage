@@ -1,0 +1,134 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:PartyKaraokeController.Views"
+        x:Class="PartyKaraokeController.MainWindow"
+        Title="Party Karaoke — Linux Controller"
+        Width="980"
+        Height="680"
+        MinWidth="780"
+        MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource WindowBgBrush}"
+        Icon="avares://party-karaoke/Resources/app-icon.png">
+
+  <Grid ColumnDefinitions="232,*">
+
+    <!-- Left Navigation Sidebar -->
+    <Border Grid.Column="0"
+            Background="{StaticResource SidebarBgBrush}"
+            BorderBrush="{StaticResource BorderSubtleBrush}"
+            BorderThickness="0,0,1,0"
+            Padding="14,18">
+      <DockPanel LastChildFill="True">
+
+        <!-- App Branding Header -->
+        <StackPanel DockPanel.Dock="Top" Margin="4,0,4,22">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
+            <Image Source="avares://party-karaoke/Resources/app-icon.png"
+                   Width="36"
+                   Height="36" />
+            <StackPanel VerticalAlignment="Center" Spacing="3">
+              <TextBlock Text="Party Karaoke"
+                         FontSize="15"
+                         FontWeight="Bold"
+                         Foreground="#FFFFFF" />
+              <Border Background="#18FFFFFF"
+                      CornerRadius="99"
+                      Padding="7,1"
+                      HorizontalAlignment="Left">
+                <TextBlock x:Name="AppVersionText"
+                           Text="v2.3.2"
+                           FontSize="10.5"
+                           FontFamily="{StaticResource MonoFont}"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+              </Border>
+            </StackPanel>
+          </StackPanel>
+
+          <TextBlock x:Name="CustomEngineHeaderBadge"
+                     Text="โหมด Custom Engine"
+                     FontSize="11"
+                     FontWeight="SemiBold"
+                     Foreground="{StaticResource WarningBrush}"
+                     Margin="0,8,0,0"
+                     IsVisible="False" />
+        </StackPanel>
+
+        <!-- Bottom Live Status Card -->
+        <Border DockPanel.Dock="Bottom"
+                Classes="subtle-card"
+                Padding="12">
+          <StackPanel Spacing="3">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="สถานะเซิร์ฟเวอร์"
+                         FontSize="11"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+              <Ellipse x:Name="SidebarStatusDot"
+                       Grid.Column="1"
+                       Width="8"
+                       Height="8"
+                       Fill="{StaticResource TextMutedBrush}"
+                       VerticalAlignment="Center" />
+            </Grid>
+            <TextBlock x:Name="SidebarStatusText"
+                       Text="หยุดอยู่"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       Foreground="#FFFFFF" />
+            <TextBlock x:Name="SidebarEngineText"
+                       Text="Engine v2.3.2 • Port 3456"
+                       FontSize="11"
+                       FontFamily="{StaticResource MonoFont}"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+          </StackPanel>
+        </Border>
+
+        <!-- Navigation Tabs -->
+        <StackPanel Spacing="4">
+          <RadioButton x:Name="NavOverview"
+                       Classes="nav-tab"
+                       GroupName="MainNav"
+                       IsChecked="True"
+                       IsCheckedChanged="NavTab_Changed">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <PathIcon Data="M10 20V14H14V20H19V12H22L12 3L2 12H5V20H10Z"
+                        Width="15" Height="15" Foreground="#E5E7EB" />
+              <TextBlock Text="ภาพรวม &amp; เซิร์ฟเวอร์" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
+
+          <RadioButton x:Name="NavSettings"
+                       Classes="nav-tab"
+                       GroupName="MainNav"
+                       IsCheckedChanged="NavTab_Changed">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <PathIcon Data="M19.14 12.94C19.18 12.64 19.2 12.33 19.2 12C19.2 11.68 19.18 11.36 19.13 11.06L21.16 9.48C21.34 9.34 21.39 9.07 21.28 8.87L19.36 5.55C19.24 5.33 18.99 5.26 18.77 5.33L16.38 6.29C15.88 5.91 15.35 5.59 14.76 5.35L14.4 2.81C14.36 2.57 14.16 2.4 13.92 2.4H10.08C9.84 2.4 9.65 2.57 9.61 2.81L9.25 5.35C8.66 5.59 8.12 5.92 7.63 6.29L5.24 5.33C5.02 5.25 4.77 5.33 4.65 5.55L2.74 8.87C2.62 9.08 2.66 9.34 2.86 9.48L4.89 11.06C4.84 11.36 4.8 11.69 4.8 12C4.8 12.31 4.82 12.64 4.87 12.94L2.84 14.52C2.66 14.66 2.61 14.93 2.72 15.13L4.64 18.45C4.76 18.67 5.01 18.74 5.23 18.67L7.62 17.71C8.12 18.09 8.65 18.41 9.24 18.65L9.6 21.19C9.65 21.43 9.84 21.6 10.08 21.6H13.92C14.16 21.6 14.36 21.43 14.39 21.19L14.75 18.65C15.34 18.41 15.88 18.09 16.37 17.71L18.76 17.67C18.98 18.75 19.23 18.67 19.35 18.45L21.26 15.13C21.38 14.91 21.34 14.66 21.14 14.52L19.14 12.94ZM12 15.6C10.02 15.6 8.4 13.98 8.4 12C8.4 10.02 10.02 8.4 12 8.4C13.98 8.4 15.6 10.02 15.6 12C15.6 13.98 13.98 15.6 12 15.6Z"
+                        Width="15" Height="15" Foreground="#E5E7EB" />
+              <TextBlock Text="ตั้งค่า &amp; ข้อมูล" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
+
+          <RadioButton x:Name="NavLogs"
+                       Classes="nav-tab"
+                       GroupName="MainNav"
+                       IsCheckedChanged="NavTab_Changed">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <PathIcon Data="M20 4H4C2.9 4 2 4.9 2 6V18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V6C22 4.9 21.1 4 20 4ZM20 18H4V8H20V18ZM6.5 16.5L10.5 12.5L6.5 8.5L5.09 9.91L7.67 12.5L5.09 15.09L6.5 16.5ZM12 16H18V14H12V16Z"
+                        Width="15" Height="15" Foreground="#E5E7EB" />
+              <TextBlock Text="บันทึกระบบ" VerticalAlignment="Center" />
+            </StackPanel>
+          </RadioButton>
+        </StackPanel>
+
+      </DockPanel>
+    </Border>
+
+    <!-- Right Content Area -->
+    <Grid Grid.Column="1" Background="{StaticResource WindowBgBrush}">
+      <views:OverviewView x:Name="OverviewPage" IsVisible="True" />
+      <views:SettingsView x:Name="SettingsPage" IsVisible="False" />
+      <views:LogsView x:Name="LogsPage" IsVisible="False" />
+    </Grid>
+  </Grid>
+</Window>

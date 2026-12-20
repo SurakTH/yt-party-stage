@@ -62,3 +62,21 @@ jobs:
 
       - name: Run Swift controller unit tests
         run: swift test --package-path macos
+
+  linux-controller-tests:
+    name: Linux Controller Unit & Visual Tests (.NET 8 / Avalonia)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure fontconfig is available for Skia headless tests
+        run: dpkg -s libfontconfig1 >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libfontconfig1)
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run C# Avalonia controller tests
+        run: dotnet test linux/PartyKaraokeController.sln -c Release

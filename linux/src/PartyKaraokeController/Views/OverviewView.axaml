@@ -1,0 +1,314 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PartyKaraokeController.Views.OverviewView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="26,22,26,26" Spacing="14">
+
+      <!-- Page Header -->
+      <StackPanel>
+        <TextBlock Text="ภาพรวม &amp; เซิร์ฟเวอร์"
+                   FontSize="21"
+                   FontWeight="Bold"
+                   Foreground="#FFFFFF" />
+        <TextBlock Text="ควบคุมเซิร์ฟเวอร์ yt-party-stage และเปิดหน้าจอเวที TV บน Linux"
+                   FontSize="12.5"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   Margin="0,3,0,0" />
+      </StackPanel>
+
+      <!-- Hero Server Control Card -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Ellipse x:Name="HeroStatusDot"
+                       Width="11"
+                       Height="11"
+                       Fill="{StaticResource TextMutedBrush}"
+                       VerticalAlignment="Center" />
+              <TextBlock x:Name="HeroStatusTitle"
+                         Text="หยุดอยู่"
+                         FontSize="15.5"
+                         FontWeight="SemiBold"
+                         Foreground="#FFFFFF"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Border Grid.Column="1"
+                    Background="#18FFFFFF"
+                    CornerRadius="99"
+                    Padding="10,3">
+              <TextBlock x:Name="HeroPortText"
+                         Text="พอร์ต 3456"
+                         FontSize="11.5"
+                         FontFamily="{StaticResource MonoFont}"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+            </Border>
+          </Grid>
+
+          <!-- Error Banner -->
+          <Border x:Name="ErrorBanner"
+                  IsVisible="False"
+                  Background="{StaticResource DangerBgBrush}"
+                  BorderBrush="{StaticResource DangerBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="12,10">
+            <StackPanel Orientation="Horizontal" Spacing="9">
+              <PathIcon Data="M1 21H23L12 2L1 21ZM13 18H11V16H13V18ZM13 14H11V10H13V14Z"
+                        Width="15" Height="15"
+                        Foreground="{StaticResource DangerBrush}"
+                        VerticalAlignment="Top"
+                        Margin="0,2,0,0" />
+              <TextBlock x:Name="ErrorMessageText"
+                         Text=""
+                         TextWrapping="Wrap"
+                         FontSize="12.5"
+                         Foreground="#FEE2E2" />
+            </StackPanel>
+          </Border>
+
+          <!-- Primary Start / Stop Button -->
+          <Button x:Name="PrimaryServerButton"
+                  Click="PrimaryServerButton_Click"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Padding="16,11"
+                  CornerRadius="9"
+                  BorderThickness="0"
+                  Background="#10B981"
+                  Foreground="#052E16"
+                  Cursor="Hand">
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+              <PathIcon x:Name="PrimaryServerIcon"
+                        Data="M8 5V19L19 12L8 5Z"
+                        Width="14" Height="14"
+                        Foreground="#052E16" />
+              <TextBlock x:Name="PrimaryServerLabel"
+                         Text="เริ่มเซิร์ฟเวอร์"
+                         FontSize="14.5"
+                         FontWeight="SemiBold"
+                         Foreground="#052E16"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <!-- Running Section -->
+      <StackPanel x:Name="RunningSection" IsVisible="False" Spacing="14">
+
+        <!-- Quick Launch Row -->
+        <Grid ColumnDefinitions="*,10,Auto,10,*">
+          <Button Grid.Column="0"
+                  Classes="primary-gold"
+                  HorizontalAlignment="Stretch"
+                  Click="OpenTvButton_Click">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="M21 3H3C1.9 3 1 3.9 1 5V17C1 18.1 1.9 19 3 19H8V21H16V19H21C22.1 19 23 18.1 23 17V5C23 3.9 22.1 3 21 3ZM21 17H3V5H21V17Z"
+                        Width="15" Height="15" Foreground="#111827" />
+              <TextBlock Text="เปิดหน้าจอทีวี (/tv)" Foreground="#111827" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button Grid.Column="2"
+                  Classes="secondary-dark"
+                  ToolTip.Tip="เปิดเต็มจอผ่าน Chrome/Chromium (กด F11 ออก • Esc ปิดแผง)"
+                  Click="OpenTvKioskButton_Click">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <PathIcon Data="M7 14H5V19H10V17H7V14ZM5 10H7V7H10V5H5V10ZM17 17H14V19H19V14H17V17ZM14 5V7H17V10H19V5H14Z"
+                        Width="14" Height="14" Foreground="#F3F4F6" />
+              <TextBlock Text="เต็มจอ (Kiosk)" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+
+          <Button Grid.Column="4"
+                  Classes="secondary-dark"
+                  HorizontalAlignment="Stretch"
+                  Click="OpenRemoteButton_Click">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="M17 1.01L7 1C5.9 1 5 1.9 5 3V21C5 22.1 5.9 23 7 23H17C18.1 23 19 22.1 19 21V3C19 1.9 18.1 1.01 17 1.01ZM17 19H7V5H17V19Z"
+                        Width="14" Height="14" Foreground="#F3F4F6" />
+              <TextBlock Text="เปิดรีโมตมือถือ (/)" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Grid>
+
+        <!-- QR Code Connection Card -->
+        <Border Classes="card">
+          <Grid ColumnDefinitions="Auto,20,*">
+            <!-- QR Frame -->
+            <Border Grid.Column="0"
+                    Background="#FFFFFF"
+                    CornerRadius="10"
+                    Padding="8"
+                    Width="156"
+                    Height="156"
+                    VerticalAlignment="Center">
+              <Image x:Name="QrCodeImage"
+                     Stretch="Uniform"
+                     Width="140"
+                     Height="140" />
+            </Border>
+
+            <StackPanel Grid.Column="2" Spacing="10" VerticalAlignment="Center">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0"
+                           Text="สแกน QR Code จากมือถือ"
+                           FontSize="15"
+                           FontWeight="SemiBold"
+                           Foreground="#FFFFFF"
+                           VerticalAlignment="Center" />
+
+                <!-- LAN / Tailscale Switcher -->
+                <Border Grid.Column="1"
+                        Background="#14FFFFFF"
+                        CornerRadius="8"
+                        Padding="3">
+                  <StackPanel Orientation="Horizontal" Spacing="3">
+                    <Button x:Name="TabLanButton"
+                            Classes="subtab-active"
+                            Content="Wi-Fi (LAN)"
+                            Padding="10,4"
+                            FontSize="11.5"
+                            Click="TabLanButton_Click" />
+                    <Button x:Name="TabTailscaleButton"
+                            Classes="subtab-inactive"
+                            Content="Tailscale"
+                            Padding="10,4"
+                            FontSize="11.5"
+                            Click="TabTailscaleButton_Click" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <TextBlock x:Name="QrSubtitleText"
+                         Text="ให้เพื่อนที่ต่อ Wi-Fi วงเดียวกันสแกนเพื่อค้นหาเพลงและลงคิว"
+                         FontSize="12.5"
+                         TextWrapping="Wrap"
+                         Foreground="{StaticResource TextSecondaryBrush}" />
+
+              <Border Background="#4D000000"
+                      BorderBrush="#1FFFFFFF"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Padding="11,8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock x:Name="DisplayUrlText"
+                             Grid.Column="0"
+                             Text="http://192.168.1.25:3456"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="12.5"
+                             Foreground="{StaticResource AccentGoldTextBrush}"
+                             VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" />
+                  <Button x:Name="CopyUrlButton"
+                          Grid.Column="1"
+                          Classes="secondary-dark"
+                          Padding="10,4"
+                          FontSize="11.5"
+                          Content="คัดลอก"
+                          Click="CopyUrlButton_Click" />
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <!-- Live Status Strip -->
+        <Grid ColumnDefinitions="*,10,*,10,*,10,*">
+          <Border Grid.Column="0" Classes="subtle-card">
+            <StackPanel Spacing="3">
+              <TextBlock Text="จอทีวี (/tv)" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBlock x:Name="StatTvText" Text="ยังไม่เชื่อมต่อ" FontSize="13.5" FontWeight="SemiBold" Foreground="#FFFFFF" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="2" Classes="subtle-card">
+            <StackPanel Spacing="3">
+              <TextBlock Text="เพลงในคิว" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBlock x:Name="StatQueueText" Text="0 เพลง" FontSize="13.5" FontWeight="SemiBold" Foreground="#FFFFFF" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="4" Classes="subtle-card">
+            <StackPanel Spacing="3">
+              <TextBlock Text="กำลังเล่น" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBlock x:Name="StatNowPlayingText" Text="ว่าง" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="6" Classes="subtle-card">
+            <StackPanel Spacing="3">
+              <TextBlock Text="ช่วงกิจกรรม" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+              <TextBlock x:Name="StatSlotText" Text="Karaoke" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource AccentGoldTextBrush}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </StackPanel>
+
+      <!-- Stopped Quick Guide Card -->
+      <Border x:Name="QuickGuideCard" Classes="card">
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Data="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z"
+                      Width="15" Height="15" Foreground="{StaticResource AccentGoldTextBrush}" />
+            <TextBlock Text="วิธีใช้งานด่วน (3 ขั้นตอน)"
+                       FontSize="14.5"
+                       FontWeight="SemiBold"
+                       Foreground="#FFFFFF" />
+          </StackPanel>
+
+          <StackPanel Spacing="8" Margin="0,2,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Border Background="{StaticResource AccentGoldSoftBrush}" CornerRadius="99" Width="22" Height="22">
+                <TextBlock Text="1" FontSize="11.5" FontWeight="Bold" Foreground="{StaticResource AccentGoldTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <TextBlock Text="กดปุ่ม &quot;เริ่มเซิร์ฟเวอร์&quot; ด้านบนเพื่อเปิดระบบคาราโอเกะ (พก Node.js 24 LTS มาในตัวแอป)" FontSize="13" Foreground="#D1D5DB" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Border Background="{StaticResource AccentGoldSoftBrush}" CornerRadius="99" Width="22" Height="22">
+                <TextBlock Text="2" FontSize="11.5" FontWeight="Bold" Foreground="{StaticResource AccentGoldTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <TextBlock Text="หน้าจอทีวี (/tv) จะเปิดใน Browser หลักอัตโนมัติ (หรือกดโหมดเต็มจอ Kiosk)" FontSize="13" Foreground="#D1D5DB" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Border Background="{StaticResource AccentGoldSoftBrush}" CornerRadius="99" Width="22" Height="22">
+                <TextBlock Text="3" FontSize="11.5" FontWeight="Bold" Foreground="{StaticResource AccentGoldTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <TextBlock Text="ให้เพื่อนสแกน QR Code จากมือถือ (Wi-Fi LAN หรือ Tailscale) เพื่อเลือกเพลงลงคิว" FontSize="13" Foreground="#D1D5DB" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Prevent Sleep Status Bar -->
+      <Border Classes="subtle-card" Padding="14,10">
+        <Grid ColumnDefinitions="Auto,10,*,Auto">
+          <PathIcon Grid.Column="0"
+                    Data="M12 3C7.03 3 3 7.03 3 12C3 16.97 7.03 21 12 21C16.97 21 21 16.97 21 12C21 11.54 20.96 11.08 20.9 10.64C19.92 12.01 18.32 12.9 16.5 12.9C13.52 12.9 11.1 10.48 11.1 7.5C11.1 5.69 11.99 4.08 13.36 3.1C12.92 3.04 12.46 3 12 3Z"
+                    Width="15" Height="15"
+                    Foreground="{StaticResource AccentGoldTextBrush}"
+                    VerticalAlignment="Center" />
+          <TextBlock x:Name="SleepStatusText"
+                     Grid.Column="2"
+                     Text="ระบบกันเครื่องหลับ (systemd-inhibit): จะเปิดอัตโนมัติเมื่อเริ่มเซิร์ฟเวอร์"
+                     FontSize="12"
+                     Foreground="{StaticResource TextSecondaryBrush}"
+                     VerticalAlignment="Center" />
+          <Border x:Name="SleepBadge"
+                  Grid.Column="3"
+                  Background="#14FFFFFF"
+                  CornerRadius="99"
+                  Padding="9,2">
+            <TextBlock x:Name="SleepBadgeText"
+                       Text="พร้อมทำงาน"
+                       FontSize="11"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextSecondaryBrush}" />
+          </Border>
+        </Grid>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

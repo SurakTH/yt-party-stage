@@ -1,0 +1,81 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PartyKaraokeController.Views.LogsView">
+  <Grid Margin="26,22,26,24" RowDefinitions="Auto,*,Auto">
+
+    <!-- Header -->
+    <Grid Grid.Row="0" Margin="0,0,0,14" ColumnDefinitions="*,Auto">
+      <StackPanel Grid.Column="0">
+        <TextBlock Text="บันทึกระบบ (Logs)"
+                   FontSize="21"
+                   FontWeight="Bold"
+                   Foreground="#FFFFFF" />
+        <TextBlock Text="ข้อความจากเซิร์ฟเวอร์ Node.js และตัวควบคุมบน Linux แบบเรียลไทม์"
+                   FontSize="12.5"
+                   Foreground="{StaticResource TextSecondaryBrush}"
+                   Margin="0,3,0,0" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button x:Name="CopyLogsButton"
+                Classes="secondary-dark"
+                Click="CopyLogsButton_Click"
+                Padding="12,7">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Data="M16 1H4C2.9 1 2 1.9 2 3V17H4V3H16V1ZM19 5H8C6.9 5 6 5.9 6 7V21C6 22.1 6.9 23 8 23H19C20.1 23 21 22.1 21 21V7C21 5.9 20.1 5 19 5ZM19 21H8V7H19V21Z"
+                      Width="13" Height="13" Foreground="#E5E7EB" />
+            <TextBlock x:Name="CopyLogsLabel" Text="คัดลอกทั้งหมด" FontSize="12.5" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Button Classes="secondary-dark"
+                Click="ClearLogsButton_Click"
+                Padding="12,7">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Data="M6 19C6 20.1 6.9 21 8 21H16C17.1 21 18 20.1 18 19V7H6V19ZM19 4H15.5L14.5 3H9.5L8.5 4H5V6H19V4Z"
+                      Width="13" Height="13" Foreground="#FCA5A5" />
+            <TextBlock Text="ล้าง" FontSize="12.5" Foreground="#FCA5A5" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </Grid>
+
+    <!-- Terminal Log Container -->
+    <Border Grid.Row="1"
+            Background="{StaticResource TerminalBgBrush}"
+            BorderBrush="{StaticResource BorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="12"
+            Padding="14">
+      <ScrollViewer x:Name="LogScrollViewer"
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Auto">
+        <TextBox x:Name="LogTextBox"
+                 IsReadOnly="True"
+                 AcceptsReturn="True"
+                 TextWrapping="NoWrap"
+                 Background="Transparent"
+                 BorderThickness="0"
+                 Padding="0"
+                 FontFamily="{StaticResource MonoFont}"
+                 FontSize="12"
+                 Foreground="#D1D5DB"
+                 Text="ยังไม่มีข้อความบันทึกจากเซิร์ฟเวอร์" />
+      </ScrollViewer>
+    </Border>
+
+    <!-- Footer -->
+    <Grid Grid.Row="2" Margin="0,10,0,0" ColumnDefinitions="*,Auto">
+      <TextBlock x:Name="LogCountText"
+                 Grid.Column="0"
+                 Text="0 บรรทัด (เก็บสูงสุด 300 บรรทัดล่าสุด)"
+                 FontSize="11.5"
+                 Foreground="{StaticResource TextSecondaryBrush}" />
+      <TextBlock Grid.Column="1"
+                 Text="UTF-8 • Live Stream"
+                 FontSize="11"
+                 FontFamily="{StaticResource MonoFont}"
+                 Foreground="{StaticResource TextMutedBrush}" />
+    </Grid>
+  </Grid>
+</UserControl>

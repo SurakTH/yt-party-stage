@@ -154,9 +154,57 @@ jobs:
             dist-windows/Party-Karaoke-*.zip
             dist-windows/SHA256SUMS-windows.txt
 
+  build-linux:
+    name: Build Linux DEB & Portable TAR.GZ
+    needs: verify-core
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure fontconfig is available for Skia headless tests
+        run: dpkg -s libfontconfig1 >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libfontconfig1)
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+
+      - name: Run C# Avalonia controller tests
+        run: dotnet test linux/PartyKaraokeController.sln -c Release
+
+      - name: Build Linux Controller (.deb + .tar.gz)
+        run: npm run build:linux
+
+      - name: Upload Linux build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          if-no-files-found: error
+          path: |
+            dist-linux/party-karaoke_*_amd64.deb
+            dist-linux/Party-Karaoke-*-linux-x64.tar.gz
+            dist-linux/SHA256SUMS-linux.txt
+
   publish-release:
     name: Publish GitHub Release (All Assets)
-    needs: [verify-core, build-macos, build-windows]
+    needs: [verify-core, build-macos, build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -176,6 +224,8 @@ jobs:
           ls -la release-assets
           compgen -G "release-assets/Party-Karaoke-*-arm64.dmg" >/dev/null
           compgen -G "release-assets/Party-Karaoke-*-win-x64.zip" >/dev/null
+          compgen -G "release-assets/party-karaoke_*_amd64.deb" >/dev/null
+          compgen -G "release-assets/Party-Karaoke-*-linux-x64.tar.gz" >/dev/null
 
       - name: Extract release notes from CHANGELOG.md
         env:
@@ -202,6 +252,10 @@ jobs:
               "### Windows Controller App (`Party Karaoke.exe`)",
               "- สำหรับ Windows 10/11 (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-win-x64.zip` แล้วแตกไฟล์เปิด `Party Karaoke.exe` ได้ทันที (ไม่ต้องลง Node.js หรือ .NET)",
               "- หาก SmartScreen แจ้งเตือนครั้งแรก ให้กด **More info → Run anyway**",
+              "",
+              "### Linux Controller App (`party-karaoke`)",
+              "- สำหรับ Ubuntu / Debian / Linux Mint (x64): ดาวน์โหลด `party-karaoke_" + ver + "_amd64.deb` แล้วติดตั้งด้วย `sudo apt install ./party-karaoke_" + ver + "_amd64.deb`",
+              "- สำหรับ Distro อื่นๆ (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-linux-x64.tar.gz` แล้วแตกไฟล์รัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)",
             ].join("\n");
             fs.writeFileSync("/tmp/release-notes.md", body + "\n" + notes + "\n");
           '
