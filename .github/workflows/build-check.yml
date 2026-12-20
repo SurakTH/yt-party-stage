@@ -127,3 +127,27 @@ jobs:
           dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/copyright$'
           dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/THIRD_PARTY_NOTICES.md$'
           dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/OFL-NotoSansThai.txt$'
+
+  build-check-docker:
+    name: Dry-Run Build Docker Image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t party-karaoke:ci-check .
+
+      - name: Smoke test container
+        run: |
+          trap 'docker rm -f pk-ci-smoke >/dev/null 2>&1 || true; docker rmi -f party-karaoke:ci-check >/dev/null 2>&1 || true' EXIT
+          docker run -d --name pk-ci-smoke -p 127.0.0.1:3456:3456 party-karaoke:ci-check
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3456/api/controller/status | tee /tmp/status.json | grep -q '"ok":true'; then
+              grep -q '"schemaVersion":1' /tmp/status.json
+              exit 0
+            fi
+            sleep 0.5
+          done
+          docker logs pk-ci-smoke
+          exit 1

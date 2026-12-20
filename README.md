@@ -128,7 +128,15 @@
 3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับ Kiosk), กันเครื่องหลับด้วย `systemd-inhibit`, และ System Tray *(ดูรายละเอียดเพิ่มเติมใน [linux/README.md](linux/README.md))*
 
 > [!NOTE]
-> **สำหรับ Linux Server / Headless (ไม่มีหน้าจอ):** แอป `party-karaoke` (`.deb`/`.tar.gz`) เป็น **Desktop GUI** (ต้องมี X11/Wayland) หากต้องการรันบน Headless Linux Server หรือ Docker ให้รัน Core Engine ตรงๆ ด้วย `npm start` หรือ `./start-karaoke.sh` แล้วเปิด `http://<server-ip>:3456/tv` จากเครื่องอื่นที่มี Browser แทน
+> **สำหรับ Linux Server / Headless (ไม่มีหน้าจอ):** แอป `party-karaoke` (`.deb`/`.tar.gz`) เป็น **Desktop GUI** (ต้องมี X11/Wayland) หากต้องการรันบน Headless Linux Server หรือ Docker ให้รัน Core Engine ตรงๆ ด้วย `npm start`, `./start-karaoke.sh`, หรือ Docker Compose ด้านล่าง แล้วเปิด `http://<server-ip>:3456/tv` จากเครื่องอื่นที่มี Browser แทน
+
+#### 🐳 Docker (Linux Server / Homelab / NAS)
+1. สั่ง build และรันเซิร์ฟเวอร์ด้วย Docker Compose:
+   ```bash
+   docker compose up -d --build
+   ```
+2. เปิดหน้าจอทีวี **`http://<server-ip>:3456/tv`** บนเครื่องที่ต่อทีวี (YouTube Premium และเสียงสิริ TTS ทำงานใน Browser ของเครื่องนั้น ไม่ได้รันในคอนเทนเนอร์)
+   - *เคล็ดลับสำหรับ Linux Server:* ใน `docker-compose.yml` สามารถสลับไปใช้ `network_mode: host` (และปิดบรรทัด `ports:`) เพื่อให้ QR Code ตรวจจับ LAN IP / Tailscale IP ของเครื่องแม่ให้อัตโนมัติ (หรือตั้งค่า **Custom Host** ในหน้าเว็บแอปหากใช้ Docker Desktop บน macOS/Windows)
 
 > [!CAUTION]
 > **คำแนะนำด้านเครือข่ายที่เชื่อถือได้:** เซิร์ฟเวอร์ทำงานแบบ Local-First บน HTTP (`0.0.0.0:3456`, ไม่มี HTTPS) และค่าเริ่มต้น Host PIN คือ `1234` — ควรใช้งานเฉพาะบน **Wi-Fi บ้าน / LAN ที่เชื่อถือได้ หรือ Tailscale ส่วนตัว** เท่านั้น ห้ามเปิด Port Forward ออกอินเทอร์เน็ตสาธารณะ และควรเปลี่ยนรหัส PIN ก่อนใช้งานกับคนหมู่มาก

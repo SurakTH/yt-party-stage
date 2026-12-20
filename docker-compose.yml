@@ -1,0 +1,21 @@
+services:
+  party-karaoke:
+    build: .
+    container_name: party-karaoke
+    restart: unless-stopped
+    # Default bridge port mapping (works on Linux, macOS, and Windows Docker Desktop).
+    # On Linux servers, comment out `ports` and uncomment `network_mode: host` below
+    # so QR codes automatically detect your host LAN and Tailscale IPs.
+    ports:
+      - "3456:3456"
+    # network_mode: host
+    environment:
+      - PORT=3456
+      - KARAOKE_DATA_DIR=/data
+      # - TZ=Asia/Bangkok
+      # - YOUTUBE_API_KEY=your_api_key_here
+    volumes:
+      - karaoke-data:/data
+
+volumes:
+  karaoke-data:
