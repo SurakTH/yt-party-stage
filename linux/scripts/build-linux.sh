@@ -53,7 +53,7 @@ resolve_standalone_node() {
 
   local cached_dir="$NODE_CACHE_DIR/v${BUNDLED_NODE_VERSION}-linux-x64"
   local cached_node="$cached_dir/node"
-  if [ -x "$cached_node" ]; then
+  if [ -x "$cached_node" ] && [ -f "$cached_dir/LICENSE" ]; then
     echo "    Using cached standalone Node.js v${BUNDLED_NODE_VERSION}: $cached_node" >&2
     echo "$cached_node"
     return 0
@@ -76,11 +76,16 @@ resolve_standalone_node() {
     exit 1
   fi
 
-  tar -xJf "$dl_dir/$tarball_name" -C "$dl_dir" "node-v${BUNDLED_NODE_VERSION}-linux-x64/bin/node"
+  tar -xJf "$dl_dir/$tarball_name" -C "$dl_dir" \
+    "node-v${BUNDLED_NODE_VERSION}-linux-x64/bin/node" \
+    "node-v${BUNDLED_NODE_VERSION}-linux-x64/LICENSE"
   local extracted_node="$dl_dir/node-v${BUNDLED_NODE_VERSION}-linux-x64/bin/node"
+  local extracted_license="$dl_dir/node-v${BUNDLED_NODE_VERSION}-linux-x64/LICENSE"
   cp "$extracted_node" "$cached_node.tmp"
   chmod +x "$cached_node.tmp"
   mv -f "$cached_node.tmp" "$cached_node"
+  cp "$extracted_license" "$cached_dir/LICENSE.tmp"
+  mv -f "$cached_dir/LICENSE.tmp" "$cached_dir/LICENSE"
   echo "    Verified SHA-256 and cached standalone Node.js v${BUNDLED_NODE_VERSION}." >&2
   echo "$cached_node"
 }
@@ -115,6 +120,14 @@ if [ "$ENGINE_ONLY" != "1" ]; then
   RESOLVED_NODE_BIN="$(resolve_standalone_node)"
   cp "$RESOLVED_NODE_BIN" "$ENGINE_DIR/bin/node"
   chmod +x "$ENGINE_DIR/bin/node"
+  RESOLVED_NODE_DIR="$(dirname "$RESOLVED_NODE_BIN")"
+  if [ -f "$RESOLVED_NODE_DIR/LICENSE" ]; then
+    cp "$RESOLVED_NODE_DIR/LICENSE" "$ENGINE_DIR/bin/NODE-LICENSE"
+  elif [ -f "$RESOLVED_NODE_DIR/../LICENSE" ]; then
+    cp "$RESOLVED_NODE_DIR/../LICENSE" "$ENGINE_DIR/bin/NODE-LICENSE"
+  else
+    echo "    [!] Warning: Node.js LICENSE file not found next to $RESOLVED_NODE_BIN — skipping NODE-LICENSE."
+  fi
   echo "    Bundled Linux Node.js: $("$ENGINE_DIR/bin/node" -v)"
 else
   echo "[2/6] Skipping icon check (ENGINE_ONLY=1)"
@@ -147,6 +160,10 @@ EOF
 cp "$ICON_PATH" "$APP_DIR/app-icon.png"
 cp "$INSTALL_DESKTOP_SRC" "$APP_DIR/install-desktop.sh"
 chmod +x "$APP_DIR/install-desktop.sh"
+cp "$ROOT_DIR/LICENSE" "$APP_DIR/LICENSE"
+cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$APP_DIR/THIRD_PARTY_NOTICES.md"
+mkdir -p "$APP_DIR/licenses"
+cp "$LINUX_DIR/src/PartyKaraokeController/Assets/Fonts/OFL.txt" "$APP_DIR/licenses/OFL-NotoSansThai.txt"
 
 if [ "$ENGINE_ONLY" != "1" ] && [ "$SKIP_PACKAGES" != "1" ]; then
   echo "[6/6] Packaging .tar.gz, .deb & SHA256SUMS-linux.txt..."
@@ -162,12 +179,16 @@ if [ "$ENGINE_ONLY" != "1" ] && [ "$SKIP_PACKAGES" != "1" ]; then
     "$DEB_STAGE/opt/party-karaoke" \
     "$DEB_STAGE/usr/bin" \
     "$DEB_STAGE/usr/share/applications" \
+    "$DEB_STAGE/usr/share/doc/party-karaoke" \
     "$DEB_STAGE/usr/share/icons/hicolor/512x512/apps"
 
   cp -a "$APP_DIR/." "$DEB_STAGE/opt/party-karaoke/"
   ln -s /opt/party-karaoke/party-karaoke "$DEB_STAGE/usr/bin/party-karaoke"
   cp "$DESKTOP_TEMPLATE" "$DEB_STAGE/usr/share/applications/party-karaoke.desktop"
   cp "$ICON_PATH" "$DEB_STAGE/usr/share/icons/hicolor/512x512/apps/party-karaoke.png"
+  cp "$ROOT_DIR/LICENSE" "$DEB_STAGE/usr/share/doc/party-karaoke/copyright"
+  cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$DEB_STAGE/usr/share/doc/party-karaoke/THIRD_PARTY_NOTICES.md"
+  cp "$LINUX_DIR/src/PartyKaraokeController/Assets/Fonts/OFL.txt" "$DEB_STAGE/usr/share/doc/party-karaoke/OFL-NotoSansThai.txt"
 
   INSTALLED_SIZE_KB="$(du -sk "$DEB_STAGE/opt" | awk '{print $1}')"
   cat > "$DEB_STAGE/DEBIAN/control" <<EOF

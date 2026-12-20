@@ -10,6 +10,7 @@
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Realtime-010101?style=for-the-badge&logo=socketdotio&logoColor=white)
 ![Local-First](https://img.shields.io/badge/Network-LAN%20%2B%20Tailscale-F6D27E?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/Tests-36%20Passed-34D399?style=for-the-badge)
+![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
 
 <br/>
 
@@ -126,6 +127,12 @@
 2. **Distro อื่นๆ (x64):** ดาวน์โหลด `Party-Karaoke-*-linux-x64.tar.gz` แล้วแตกไฟล์รัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)
 3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับ Kiosk), กันเครื่องหลับด้วย `systemd-inhibit`, และ System Tray *(ดูรายละเอียดเพิ่มเติมใน [linux/README.md](linux/README.md))*
 
+> [!NOTE]
+> **สำหรับ Linux Server / Headless (ไม่มีหน้าจอ):** แอป `party-karaoke` (`.deb`/`.tar.gz`) เป็น **Desktop GUI** (ต้องมี X11/Wayland) หากต้องการรันบน Headless Linux Server หรือ Docker ให้รัน Core Engine ตรงๆ ด้วย `npm start` หรือ `./start-karaoke.sh` แล้วเปิด `http://<server-ip>:3456/tv` จากเครื่องอื่นที่มี Browser แทน
+
+> [!CAUTION]
+> **คำแนะนำด้านเครือข่ายที่เชื่อถือได้:** เซิร์ฟเวอร์ทำงานแบบ Local-First บน HTTP (`0.0.0.0:3456`, ไม่มี HTTPS) และค่าเริ่มต้น Host PIN คือ `1234` — ควรใช้งานเฉพาะบน **Wi-Fi บ้าน / LAN ที่เชื่อถือได้ หรือ Tailscale ส่วนตัว** เท่านั้น ห้ามเปิด Port Forward ออกอินเทอร์เน็ตสาธารณะ และควรเปลี่ยนรหัส PIN ก่อนใช้งานกับคนหมู่มาก
+
 #### 💻 รันจากสคริปต์ (macOS / Windows / Linux)
 1. ติดตั้ง **Node.js รุ่น LTS (22+, แนะนำ 24 LTS)** (ครั้งแรกครั้งเดียว) จาก [nodejs.org](https://nodejs.org)
 2. ดับเบิลคลิกไฟล์ตามระบบปฏิบัติการของคุณ:
@@ -186,3 +193,11 @@ npm run build:linux:engine # อัปเดตเฉพาะ Engine ข้า�
 | 🪟 **[คู่มือ Windows Controller App](windows/README.md)** | โครงสร้าง `Party Karaoke.exe`, คำสั่ง `build:win*`, System Tray, และ Firewall |
 | 🐧 **[คู่มือ Linux Controller App](linux/README.md)** | โครงสร้าง `party-karaoke` (Avalonia UI), ติดตั้ง `.deb`/`.tar.gz`, และคำสั่ง `build:linux*` |
 | 📋 **[กติกาโปรเจกต์ & Release Checklist](CONTRIBUTING.md)** | ขอบเขตโฟลเดอร์, สัญญา API, การปรับเลขเวอร์ชัน, และขั้นตอนออกเวอร์ชัน |
+
+---
+
+## 📄 License
+
+โปรเจกต์นี้เผยแพร่ภายใต้สัญญาอนุญาต **[MIT License](LICENSE)** — Copyright (c) 2026 SurakTH
+
+รายละเอียดไลบรารีและฟอนต์บุคคลที่สามที่แจกจ่ายพร้อมแอปพลิเคชันดูได้ที่ [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

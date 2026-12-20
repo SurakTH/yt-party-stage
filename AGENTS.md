@@ -21,3 +21,5 @@ Follow these rules strictly whenever working in this repository:
    - On Windows, run `dotnet test windows/PartyKaraokeController.sln -c Release` and `npm run build:win:app` (or `npm run build:win`) after modifying `windows/`.
    - On Linux, run `dotnet test linux/PartyKaraokeController.sln -c Release` and `npm run build:linux:app` (or `npm run build:linux`) after modifying `linux/`.
    - Never commit `dist-macos/`, `macos/build/`, `dist-windows/`, `windows/build/`, `dist-linux/`, `linux/build/`, `client/dist/`, or `data/`.
+6. **License Hygiene:**
+   - Whenever adding, removing, or changing a bundled runtime, native library, font, or major production dependency, update `THIRD_PARTY_NOTICES.md`.

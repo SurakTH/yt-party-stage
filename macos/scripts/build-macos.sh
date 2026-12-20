@@ -77,7 +77,7 @@ resolve_standalone_node() {
 
   local cached_dir="$NODE_CACHE_DIR/v${BUNDLED_NODE_VERSION}-darwin-arm64"
   local cached_node="$cached_dir/node"
-  if is_standalone_node "$cached_node"; then
+  if is_standalone_node "$cached_node" && [ -f "$cached_dir/LICENSE" ]; then
     echo "    Using cached standalone Node.js v${BUNDLED_NODE_VERSION}: $cached_node" >&2
     echo "$cached_node"
     return 0
@@ -100,8 +100,11 @@ resolve_standalone_node() {
     exit 1
   fi
 
-  tar -xzf "$dl_dir/$tarball_name" -C "$dl_dir" "node-v${BUNDLED_NODE_VERSION}-darwin-arm64/bin/node"
+  tar -xzf "$dl_dir/$tarball_name" -C "$dl_dir" \
+    "node-v${BUNDLED_NODE_VERSION}-darwin-arm64/bin/node" \
+    "node-v${BUNDLED_NODE_VERSION}-darwin-arm64/LICENSE"
   local extracted_node="$dl_dir/node-v${BUNDLED_NODE_VERSION}-darwin-arm64/bin/node"
+  local extracted_license="$dl_dir/node-v${BUNDLED_NODE_VERSION}-darwin-arm64/LICENSE"
   if ! is_standalone_node "$extracted_node"; then
     echo "[!] Downloaded Node.js binary is not standalone:" >&2
     otool -arch arm64 -L "$extracted_node" >&2 || true
@@ -111,6 +114,8 @@ resolve_standalone_node() {
   cp "$extracted_node" "$cached_node.tmp"
   chmod +x "$cached_node.tmp"
   mv -f "$cached_node.tmp" "$cached_node"
+  cp "$extracted_license" "$cached_dir/LICENSE.tmp"
+  mv -f "$cached_dir/LICENSE.tmp" "$cached_dir/LICENSE"
   echo "    Verified SHA-256 and cached standalone Node.js v${BUNDLED_NODE_VERSION}." >&2
   echo "$cached_node"
 }
@@ -166,6 +171,16 @@ if [ "$ENGINE_ONLY" != "1" ]; then
     exit 1
   fi
   chmod +x "$ENGINE_DIR/bin/node"
+  RESOLVED_NODE_DIR="$(dirname "$RESOLVED_NODE_BIN")"
+  if [ -f "$RESOLVED_NODE_DIR/LICENSE" ]; then
+    cp "$RESOLVED_NODE_DIR/LICENSE" "$ENGINE_DIR/bin/NODE-LICENSE"
+  elif [ -f "$RESOLVED_NODE_DIR/../LICENSE" ]; then
+    cp "$RESOLVED_NODE_DIR/../LICENSE" "$ENGINE_DIR/bin/NODE-LICENSE"
+  elif [ -f "$RESOLVED_NODE_DIR/../share/doc/node/LICENSE" ]; then
+    cp "$RESOLVED_NODE_DIR/../share/doc/node/LICENSE" "$ENGINE_DIR/bin/NODE-LICENSE"
+  else
+    echo "    [!] Warning: Node.js LICENSE file not found next to $RESOLVED_NODE_BIN — skipping NODE-LICENSE."
+  fi
 else
   echo "[2/6] Skipping SwiftUI compile (ENGINE_ONLY=1)"
   echo "[3/6] Skipping AppIcon generation (ENGINE_ONLY=1)"
@@ -193,6 +208,9 @@ cat > "$ENGINE_DIR/engine.json" <<EOF
   "remotePath": "/"
 }
 EOF
+
+cp "$ROOT_DIR/LICENSE" "$RESOURCES_DIR/LICENSE"
+cp "$ROOT_DIR/THIRD_PARTY_NOTICES.md" "$RESOURCES_DIR/THIRD_PARTY_NOTICES.md"
 
 sed \
   -e "s/__APP_VERSION__/${APP_VERSION}/g" \

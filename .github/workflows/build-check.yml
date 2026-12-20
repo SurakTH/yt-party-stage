@@ -1,0 +1,129 @@
+name: Build Check (3 OS Dry-Run)
+
+# Manual only — keeps normal ci.yml fast and never publishes a GitHub Release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-check-macos:
+    name: Dry-Run Build macOS (.app)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 (arm64)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: 'arm64'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+
+      - name: Run Swift controller unit tests
+        run: swift test --package-path macos
+
+      - name: Build macOS app bundle (skip DMG)
+        run: npm run build:mac:app
+
+      - name: Verify code signature and bundled license files
+        run: |
+          codesign --verify --deep --strict "dist-macos/Party Karaoke.app"
+          test -f "dist-macos/Party Karaoke.app/Contents/Resources/LICENSE"
+          test -f "dist-macos/Party Karaoke.app/Contents/Resources/THIRD_PARTY_NOTICES.md"
+
+  build-check-windows:
+    name: Dry-Run Build Windows (.exe folder)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+
+      - name: Run C# controller unit tests
+        run: dotnet test windows/PartyKaraokeController.sln -c Release
+
+      - name: Build Windows controller folder (skip ZIP)
+        run: npm run build:win:app
+
+      - name: Verify bundled license files
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist-windows/Party Karaoke/LICENSE")) { throw "Missing LICENSE" }
+          if (-not (Test-Path "dist-windows/Party Karaoke/THIRD_PARTY_NOTICES.md")) { throw "Missing THIRD_PARTY_NOTICES.md" }
+
+  build-check-linux:
+    name: Dry-Run Build Linux (.deb + .tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure fontconfig is available for Skia headless tests
+        run: dpkg -s libfontconfig1 >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libfontconfig1)
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm --prefix client ci
+
+      - name: Run C# Avalonia controller tests
+        run: dotnet test linux/PartyKaraokeController.sln -c Release
+
+      - name: Build Linux controller packages
+        run: npm run build:linux
+
+      - name: Verify checksums and bundled license files
+        run: |
+          (cd dist-linux && sha256sum -c SHA256SUMS-linux.txt)
+          TAR_FILE="$(ls dist-linux/Party-Karaoke-*-linux-x64.tar.gz | head -n 1)"
+          DEB_FILE="$(ls dist-linux/party-karaoke_*_amd64.deb | head -n 1)"
+          tar -tzf "$TAR_FILE" | grep -q '^party-karaoke/LICENSE$'
+          tar -tzf "$TAR_FILE" | grep -q '^party-karaoke/THIRD_PARTY_NOTICES.md$'
+          tar -tzf "$TAR_FILE" | grep -q '^party-karaoke/licenses/OFL-NotoSansThai.txt$'
+          tar -tzf "$TAR_FILE" | grep -q '^party-karaoke/engine/bin/NODE-LICENSE$'
+          dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/copyright$'
+          dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/THIRD_PARTY_NOTICES.md$'
+          dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/OFL-NotoSansThai.txt$'

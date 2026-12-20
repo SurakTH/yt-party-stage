@@ -15,6 +15,8 @@
   - โค้ดทั้งหมดของแอป Linux (C# / Avalonia UI, `.sln`, build scripts, icon generator, ฟอนต์ไทย) ต้องอยู่ภายในโฟลเดอร์ `linux/` เท่านั้น
 - **Build Outputs (ห้าม commit เข้า Git):**
   - `dist-macos/`, `macos/build/`, `dist-windows/`, `windows/build/`, `dist-linux/`, `linux/build/`, `client/dist/`, `data/` ถูกตั้งค่าไว้ใน `.gitignore` แล้ว
+- **License & Notices:**
+  - หากมีการเพิ่มหรือเปลี่ยน runtime, library, ฟอนต์ หรือ production dependency ที่ถูกแพ็กไปกับแอป ต้องอัปเดต `THIRD_PARTY_NOTICES.md` ให้ตรงกันเสมอ
 
 ---
 

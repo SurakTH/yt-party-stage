@@ -6,6 +6,9 @@
 
 ## 1. ขอบเขตโค้ด & สถาปัตยกรรม
 
+> [!NOTE]
+> **Desktop GUI vs Headless Linux Server:** แอป `party-karaoke` (`.deb`/`.tar.gz`) เป็น **Desktop GUI** ที่ต้องใช้ X11 หรือ Wayland หากใช้งานบน **Headless Linux Server (SSH/VPS/Docker)** ให้รัน Core Engine โดยตรงด้วย `npm start` หรือ `node server/index.js` แล้วเปิด `http://<server-ip>:3456/tv` จาก Browser ของเครื่องที่ต่อทีวีแทน
+
 - โค้ด Linux ทั้งหมดอยู่ใน `linux/` แยกขาดจาก Core Engine (`server/`, `client/`, `tests/`), `macos/`, และ `windows/`
 - **ตำแหน่งข้อมูลผู้ใช้ (XDG Persistence):**
   - Config: `~/.config/party-karaoke/controller-config.json` (บังคับสิทธิ์ไฟล์ `0600` อัตโนมัติ)
@@ -70,3 +73,4 @@ SAVE_SCREENSHOT_DIR=/tmp/pk-screens npm run test:linux
 - **เปิดเต็มจอ (Kiosk):** ตรวจหา Chrome / Chromium / Edge / Brave อัตโนมัติ (`--app --new-window --start-fullscreen`) และ fallback ไป `xdg-open` หากไม่พบ
 - **System Tray:** รองรับผ่าน Avalonia `TrayIcon` — ค่าเริ่มต้น **ปิด** "ซ่อนลง System Tray เมื่อกดปิดหน้าต่าง" เพื่อความปลอดภัยบน GNOME ที่อาจไม่ได้เปิด Tray Extension (เปิดเองได้ในแท็บตั้งค่า)
 - **Firewall:** แอปไม่เรียก `sudo`/`pkexec` แก้ Firewall อัตโนมัติ หากมือถือใน Wi-Fi สแกนเข้าไม่ได้บนเครื่องที่เปิด `ufw` ให้รัน `sudo ufw allow 3456/tcp` ด้วยตนเอง
+- **License & Notices:** แพ็กเกจ `.tar.gz` แนบ `LICENSE`, `THIRD_PARTY_NOTICES.md`, `licenses/OFL-NotoSansThai.txt`, และ `engine/bin/NODE-LICENSE` มาให้ครบ (สำหรับ `.deb` จะติดตั้งไว้ใน `/usr/share/doc/party-karaoke/` ด้วย)

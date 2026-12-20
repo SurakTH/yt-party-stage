@@ -104,6 +104,12 @@ try {
         New-Item -ItemType Directory -Path $EngineBinDir -Force | Out-Null
         $bundledNodeExe = Join-Path $EngineBinDir "node.exe"
         Copy-Item -Path $NodeBin -Destination $bundledNodeExe -Force
+        $nodeLicenseCandidate = Join-Path (Split-Path -Parent $NodeBin) "LICENSE"
+        if (Test-Path $nodeLicenseCandidate) {
+            Copy-Item -Path $nodeLicenseCandidate -Destination (Join-Path $EngineBinDir "NODE-LICENSE") -Force
+        } else {
+            Write-Warning "Node.js LICENSE file not found next to $NodeBin — skipping NODE-LICENSE."
+        }
         $bundledNodeVer = (& $bundledNodeExe -v).Trim()
         Write-Host "    Bundled Windows Node.js: $bundledNodeVer"
     } else {
@@ -143,6 +149,9 @@ try {
 
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText((Join-Path $EngineDir "engine.json"), "$engineJson`n", $utf8NoBom)
+
+    Copy-Item -Path (Join-Path $RootDir "LICENSE") -Destination (Join-Path $AppDir "LICENSE") -Force
+    Copy-Item -Path (Join-Path $RootDir "THIRD_PARTY_NOTICES.md") -Destination (Join-Path $AppDir "THIRD_PARTY_NOTICES.md") -Force
 
     if (-not $EngineOnly -and -not $SkipZip) {
         Write-Host "[6/6] Packaging portable ZIP & SHA256SUMS-windows.txt..."
