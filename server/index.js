@@ -8,6 +8,7 @@ import { nanoid } from 'nanoid';
 import QRCode from 'qrcode';
 import { Server as SocketIOServer } from 'socket.io';
 import { buildJoinUrls, detectNetworkAddresses } from './network.js';
+import { fetchGoogleTtsAudio } from './tts.js';
 import {
   computeScheduleState,
   parseTimeToSeconds,
@@ -139,6 +140,30 @@ export function createKaraokeServer(options = {}) {
     } else {
       rec.count += 1;
     }
+  }
+
+  const ttsRateLimitMax = Number(options.ttsRateLimitMax) || 60;
+  const ttsRateWindowMs = Number(options.ttsRateWindowMs) || 60 * 1000;
+  const ttsLookupHistory = new Map();
+
+  function checkTtsRateLimit(ip) {
+    const now = Date.now();
+    const cutoff = now - ttsRateWindowMs;
+    if (ttsLookupHistory.size > 200) {
+      for (const [key, timestamps] of ttsLookupHistory) {
+        const recent = timestamps.filter((t) => t > cutoff);
+        if (recent.length === 0) ttsLookupHistory.delete(key);
+        else ttsLookupHistory.set(key, recent);
+      }
+    }
+    const list = (ttsLookupHistory.get(ip) || []).filter((t) => t > cutoff);
+    if (list.length >= ttsRateLimitMax) {
+      ttsLookupHistory.set(ip, list);
+      return false;
+    }
+    list.push(now);
+    ttsLookupHistory.set(ip, list);
+    return true;
   }
 
   function checkYtRateLimit(ip) {
@@ -509,6 +534,21 @@ export function createKaraokeServer(options = {}) {
         effectiveMode: lastScheduleEval?.effectiveMode || 'karaoke',
       },
     });
+  });
+
+  app.get('/api/tts', async (req, res) => {
+    if (!checkTtsRateLimit(getClientIp(req))) {
+      return res.status(429).json({ ok: false, error: 'เรียกเสียง TTS เร็วเกินไป กรุณารอสักครู่' });
+    }
+    const result = await fetchGoogleTtsAudio(req.query.text, req.query.lang || 'th');
+    if (!result.ok) {
+      return res.status(result.status || 502).json({ ok: false, error: result.error });
+    }
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-TTS-Cache', result.cached ? 'HIT' : 'MISS');
+    return res.send(result.buffer);
   });
 
   app.get('/api/search', async (req, res) => {

@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_VOICE_SETTINGS,
+  SERVER_TTS_VOICE_URI,
   getAvailableThaiVoices,
+  hasNaturalThaiVoice,
+  isEspeakVariantVoice,
+  isRoboticEspeakVoice,
   normalizeVoiceSettings,
   pickThaiVoice,
   sanitizeSpeechText,
+  shouldUseServerTts,
   speakCountdownDigit,
   speakThai,
   splitSpeechChunks,
@@ -306,6 +311,175 @@ test('speakThai chunkWatchdog retries with default voice without aborting via on
     spoken[1].onend?.();
     assert.deepEqual(events, ['start', 'end']);
   } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevUtter === undefined) delete globalThis.SpeechSynthesisUtterance;
+    else globalThis.SpeechSynthesisUtterance = prevUtter;
+  }
+});
+
+test('eSpeak-NG voice detection never flags macOS, Windows, or Chrome natural Thai voices', () => {
+  const natural = [
+    { name: 'Kanya', voiceURI: 'com.apple.voice.compact.th-TH.Kanya', lang: 'th-TH', localService: true },
+    { name: 'Narisa', voiceURI: 'com.apple.voice.enhanced.th-TH.Narisa', lang: 'th-TH', localService: true },
+    { name: 'Siri', voiceURI: 'com.apple.ttsbundle.siri_female_th-TH_compact', lang: 'th-TH', localService: true },
+    { name: 'Microsoft Premwadee Online (Natural) - Thai (Thailand)', voiceURI: 'Microsoft Premwadee', lang: 'th-TH', localService: false },
+    { name: 'Microsoft Niwat Online (Natural) - Thai (Thailand)', voiceURI: 'Microsoft Niwat', lang: 'th-TH', localService: false },
+    { name: 'Microsoft Pattara - Thai (Thailand)', voiceURI: 'Microsoft Pattara', lang: 'th-TH', localService: true },
+    { name: 'Google ไทย', voiceURI: 'Google ไทย', lang: 'th-TH', localService: false },
+  ];
+  for (const v of natural) {
+    assert.equal(isEspeakVariantVoice(v), false, `variant false positive: ${v.name}`);
+    assert.equal(isRoboticEspeakVoice(v), false, `robotic false positive: ${v.name}`);
+  }
+
+  const espeakVariants = [
+    { name: 'Thai+Adam', voiceURI: 'urn:moz-tts:speechd:Thai+Adam?th', lang: 'th-TH', localService: false },
+    { name: 'Thai+anikaRobot', voiceURI: 'urn:moz-tts:speechd:Thai+anikaRobot?th', lang: 'th-TH', localService: false },
+    { name: 'Thai+Demonic', voiceURI: 'urn:moz-tts:speechd:Thai+Demonic?th', lang: 'th-TH', localService: false },
+  ];
+  for (const v of espeakVariants) {
+    assert.equal(isEspeakVariantVoice(v), true, `expected variant: ${v.name}`);
+    assert.equal(isRoboticEspeakVoice(v), true, `expected robotic: ${v.name}`);
+  }
+
+  const baseEspeak = { name: 'Thai', voiceURI: 'urn:moz-tts:speechd:Thai?th', lang: 'th-TH', localService: false };
+  assert.equal(isEspeakVariantVoice(baseEspeak), false);
+  assert.equal(isRoboticEspeakVoice(baseEspeak), true);
+});
+
+test('getAvailableThaiVoices filters eSpeak variants and marks robotic voice cleanly', () => {
+  const mixed = [
+    { name: 'Thai', voiceURI: 'sd-thai', lang: 'th-TH', localService: false },
+    { name: 'Thai+Adam', voiceURI: 'sd-thai-adam', lang: 'th-TH', localService: false },
+    { name: 'Thai+Annie', voiceURI: 'sd-thai-annie', lang: 'th-TH', localService: false },
+    { name: 'Thai+Demonic', voiceURI: 'sd-thai-demonic', lang: 'th-TH', localService: false },
+  ];
+  const filtered = getAvailableThaiVoices(mixed);
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].name, 'Thai');
+  assert.equal(filtered[0].isRobotic, true);
+  assert.equal(hasNaturalThaiVoice(mixed), false);
+});
+
+test('shouldUseServerTts protects macOS/Windows startup and activates only for Linux eSpeak or explicit choice', () => {
+  const macVoices = [
+    { name: 'Kanya', voiceURI: 'th-kanya', lang: 'th-TH', localService: true },
+  ];
+  const espeakOnly = [
+    { name: 'Thai', voiceURI: 'sd-thai', lang: 'th-TH', localService: false },
+    { name: 'Thai+Adam', voiceURI: 'sd-thai-adam', lang: 'th-TH', localService: false },
+  ];
+  // Voices not loaded yet -> NEVER hijack macOS/Windows startup
+  assert.equal(shouldUseServerTts('', []), false);
+  // Natural Thai voice present -> keep OS Web Speech API
+  assert.equal(shouldUseServerTts('', macVoices), false);
+  // Only robotic eSpeak voices loaded -> auto-switch to /api/tts
+  assert.equal(shouldUseServerTts('', espeakOnly), true);
+  // Explicit server voice -> always true
+  assert.equal(shouldUseServerTts(SERVER_TTS_VOICE_URI, macVoices), true);
+  // Explicit OS voice -> always false
+  assert.equal(shouldUseServerTts('th-kanya', espeakOnly), false);
+});
+
+test('speakThai uses Audio for SERVER_TTS_VOICE_URI and falls back cleanly on error', async () => {
+  const prevAudio = globalThis.Audio;
+  const prevWindow = globalThis.window;
+  const prevUtter = globalThis.SpeechSynthesisUtterance;
+  try {
+    // 1. Happy path: Audio plays and finishes
+    const created = [];
+    const requestedUrls = [];
+    globalThis.Audio = class MockAudio {
+      constructor(src) {
+        this.src = src;
+        requestedUrls.push(src);
+        this.volume = 1;
+        this.playbackRate = 1;
+        created.push(this);
+      }
+      play() {
+        queueMicrotask(() => {
+          this.onplaying?.();
+          queueMicrotask(() => this.onended?.());
+        });
+        return Promise.resolve();
+      }
+      pause() {}
+      removeAttribute() {}
+    };
+
+    const events = [];
+    await new Promise((resolve) => {
+      speakThai('สวัสดีครับ', {
+        chime: null,
+        voiceURI: SERVER_TTS_VOICE_URI,
+        rate: 1.05,
+        volume: 0.8,
+        onStart: () => events.push('start'),
+        onEnd: () => {
+          events.push('end');
+          resolve();
+        },
+        onCancel: () => events.push('cancel'),
+      });
+    });
+    assert.equal(created.length, 1);
+    assert.ok(requestedUrls[0].startsWith('/api/tts?lang=th&text='));
+    assert.equal(created[0].volume, 0.8);
+    assert.equal(created[0].playbackRate, 1.05);
+    assert.deepEqual(events, ['start', 'end']);
+
+    // 2. Fallback path: Audio fails -> falls back to speechSynthesis without getting stuck
+    globalThis.Audio = class FailingAudio {
+      constructor(src) {
+        this.src = src;
+      }
+      play() {
+        queueMicrotask(() => this.onerror?.(new Event('error')));
+        return Promise.resolve();
+      }
+      pause() {}
+      removeAttribute() {}
+    };
+    globalThis.SpeechSynthesisUtterance = class FakeUtter {
+      constructor(t) {
+        this.text = t;
+      }
+    };
+    const synth = {
+      speaking: false,
+      pending: false,
+      paused: false,
+      getVoices: () => [],
+      cancel() {},
+      resume() {},
+      speak(u) {
+        queueMicrotask(() => {
+          u.onstart?.();
+          u.onend?.();
+        });
+      },
+    };
+    globalThis.window = { speechSynthesis: synth };
+
+    const fallbackEvents = [];
+    await new Promise((resolve) => {
+      speakThai('ทดสอบออฟไลน์', {
+        chime: null,
+        voiceURI: SERVER_TTS_VOICE_URI,
+        onStart: () => fallbackEvents.push('start'),
+        onEnd: () => {
+          fallbackEvents.push('end');
+          resolve();
+        },
+        onCancel: () => fallbackEvents.push('cancel'),
+      });
+    });
+    assert.deepEqual(fallbackEvents, ['start', 'end']);
+  } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
     if (prevWindow === undefined) delete globalThis.window;
     else globalThis.window = prevWindow;
     if (prevUtter === undefined) delete globalThis.SpeechSynthesisUtterance;
