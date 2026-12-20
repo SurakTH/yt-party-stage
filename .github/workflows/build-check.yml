@@ -1,8 +1,11 @@
 name: Build Check (3 OS Dry-Run)
 
-# Manual only — keeps normal ci.yml fast and never publishes a GitHub Release.
+# Manual only on main — temporarily triggered on feat/linux-controller for dry-run verification.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'feat/linux-controller'
 
 permissions:
   contents: read
@@ -13,10 +16,10 @@ jobs:
     runs-on: macos-26
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 24 (arm64)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '24'
           architecture: 'arm64'
@@ -47,10 +50,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -59,7 +62,7 @@ jobs:
             client/package-lock.json
 
       - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
@@ -85,13 +88,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Ensure fontconfig is available for Skia headless tests
         run: dpkg -s libfontconfig1 >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libfontconfig1)
 
       - name: Setup Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: 'npm'
@@ -100,7 +103,7 @@ jobs:
             client/package-lock.json
 
       - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
@@ -133,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Build Docker image
         run: docker build -t party-karaoke:ci-check .
