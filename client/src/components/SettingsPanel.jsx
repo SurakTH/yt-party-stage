@@ -19,6 +19,7 @@ import { unlockAudioEngine } from '../utils/audioEngine.js';
 import { playPartySfx } from '../utils/partySfx.js';
 import {
   DEFAULT_VOICE_SETTINGS,
+  SERVER_TTS_VOICE_URI,
   normalizeVoiceSettings,
   speakThai,
 } from '../utils/siriVoice.js';
@@ -366,12 +367,16 @@ export function SettingsPanel({
                 style={{ minHeight: 40 }}
               >
                 <option value="">อัตโนมัติ (แนะนำ • เลือกเสียงไทยที่ดีที่สุด)</option>
+                <option value={SERVER_TTS_VOICE_URI}>
+                  เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์ (แนะนำสำหรับ Linux / Firefox)
+                </option>
                 {tvVoices.map((v) => (
                   <option key={v.voiceURI} value={v.voiceURI}>
-                    {v.name} ({v.localService ? 'ในเครื่อง' : 'ออนไลน์'})
+                    {v.name} ({v.isRobotic ? 'เสียงสังเคราะห์ eSpeak' : v.localService ? 'ในเครื่อง' : 'ออนไลน์'})
                   </option>
                 ))}
                 {voiceDraft.voiceURI &&
+                  voiceDraft.voiceURI !== SERVER_TTS_VOICE_URI &&
                   !tvVoices.some((v) => v.voiceURI === voiceDraft.voiceURI) && (
                     <option value={voiceDraft.voiceURI}>
                       {voiceDraft.voiceURI} (ค่าที่บันทึกไว้)
@@ -380,10 +385,15 @@ export function SettingsPanel({
               </select>
               {tvVoices.length === 0 && (
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-mist)' }}>
-                  เปิดหน้าจอ /tv ค้างไว้เพื่อดึงรายชื่อเสียงจริงของเครื่องทีวี
+                  เปิดหน้าจอ /tv ค้างไว้เพื่อดึงรายชื่อเสียงจริงของเครื่องทีวี (หากเครื่องไม่มีเสียงไทย โหมดอัตโนมัติจะใช้เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์)
                 </div>
               )}
-              {tvVoices.length === 1 && (
+              {tvVoices.length > 0 && tvVoices.every((v) => v.isRobotic) && (
+                <div style={{ fontSize: '0.74rem', color: 'var(--champagne-bright)' }}>
+                  💡 เบราว์เซอร์จอ TV นี้มีเฉพาะเสียงสังเคราะห์ eSpeak — โหมด "อัตโนมัติ" จะใช้เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์ให้อัตโนมัติเพื่อให้ฟังชัดเป็นธรรมชาติ
+                </div>
+              )}
+              {tvVoices.length === 1 && !tvVoices[0]?.isRobotic && (
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-mist)' }}>
                   💡 เครื่องทีวีมีเสียงไทย 1 เสียง — โหลดเสียงเพิ่มได้ฟรีใน System Settings (Mac) / ตั้งค่าเสียง (Windows) หรือเปิด /tv ด้วย Edge/Chrome
                 </div>

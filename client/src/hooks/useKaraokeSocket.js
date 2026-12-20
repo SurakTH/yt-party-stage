@@ -45,6 +45,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   );
   const [pinVerified, setPinVerified] = useState(false);
   const [isLocalHost, setIsLocalHost] = useState(false);
+  const [sessionInfoLoaded, setSessionInfoLoaded] = useState(false);
 
   const toastTimerRef = useRef(null);
 
@@ -83,6 +84,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
 
     socket.on('session:info', (info) => {
       setIsLocalHost(Boolean(info?.isLocal));
+      setSessionInfoLoaded(true);
     });
 
     socket.on('state:update', (nextState) => {
@@ -524,6 +526,7 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     setSingerName,
     hostPin,
     isLocalHost,
+    sessionInfoLoaded,
     isHostUnlocked,
     verifyPin,
     logoutHost,

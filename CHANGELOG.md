@@ -2,6 +2,17 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.4.1] - 2026-12-20
+
+### Added
+- **Non-Localhost `/tv` Host PIN Unlock (`useKaraokeSocket.js`, `TvPage.jsx`):** Added a `ปลดล็อก Host` button on `TvDock` (shown only after `sessionInfoLoaded` confirms `!isLocalHost && pinEnabled`, ensuring zero lock-button flash on macOS/Windows `localhost`), a centered Host PIN modal (with `Esc` support), an inline unlock banner in the Queue drawer, and locked-state guards on Host controls and keyboard shortcuts (`Space`, `N`, `←`, `→`).
+- **Server-Side Thai TTS Fallback (`server/tts.js`, `server/index.js`, `tests/tts.test.js`):** Added `GET /api/tts?lang=th&text=...` using Node 24 native `fetch` (zero new npm dependencies), 30-minute LRU/TTL RAM cache (max 200 entries), 512 KB cap, and 60 req/min/IP rate limiting.
+- **Personal-Use Disclaimer (`README.md`):** Added a clear Disclaimer covering no YouTube/Google affiliation, Official IFrame Player usage (no video downloads, no ad-blocking, no cookie/password access), personal/non-commercial use, `localhost` & `YOUTUBE_API_KEY` recommendations, and AS-IS MIT terms.
+
+### Fixed
+- **Linux Firefox eSpeak-NG Voice Spam & Unintelligible Thai TTS (`siriVoice.js`, `SettingsPanel.jsx`, `tests/voice.test.js`):** Filtered out `Thai+*` eSpeak-NG variants, labeled remaining robotic eSpeak voices accurately instead of `(ออนไลน์)`, added an explicit `เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์` option, and auto-switched to `/api/tts` only when loaded browser voices contain zero natural Thai voices (keeping macOS/Windows native Web Speech API 100% untouched).
+- **YouTube Embed Error Diagnostics & Secure Context Docs (`client/index.html`, `TvPage.jsx`, `README.md`, `linux/README.md`):** Added explicit `<meta name="referrer" content="strict-origin-when-cross-origin" />`, displayed actual YouTube error codes (`Error 150` / `Error 5` / `Error 100`), added a `ลองเล่นใหม่` retry button for `Error 5`, and documented Secure Context (`localhost` / HTTPS `tailscale serve` / SSH Tunnel) guidance vs raw-IP/HTTP instability.
+
 ## [2.4.0] - 2026-12-20
 
 ### Added

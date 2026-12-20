@@ -7,6 +7,33 @@ let activeSpeechCancel = null;
 const THAI_COMBINING_RE = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/;
 const PREFERRED_VOICE_RE = /(kanya|narisa|premwadee|niwat)/i;
 
+export const SERVER_TTS_VOICE_URI = 'server:thai-online';
+
+/**
+ * Identifies eSpeak-NG voice variants such as "Thai+Adam", "Thai+anikaRobot", "Thai+Demonic".
+ */
+export function isEspeakVariantVoice(voice) {
+  const name = String(voice?.name || '').trim();
+  const uri = String(voice?.voiceURI || '').trim();
+  if (/^(thai|th)\+/i.test(name)) return true;
+  if (/espeak/i.test(name) && /\+/.test(name)) return true;
+  if (/espeak.*\+/i.test(uri)) return true;
+  return false;
+}
+
+/**
+ * Identifies robotic eSpeak-NG Thai voices commonly exposed by Linux speech-dispatcher/Firefox.
+ * Never matches macOS (Kanya/Narisa/Siri), Windows (Premwadee/Niwat/Pattara), or Chrome Google Thai.
+ */
+export function isRoboticEspeakVoice(voice) {
+  if (isEspeakVariantVoice(voice)) return true;
+  const name = String(voice?.name || '').trim();
+  const uri = String(voice?.voiceURI || '').trim();
+  if (/espeak/i.test(name) || /espeak/i.test(uri)) return true;
+  if (/^(thai|th)$/i.test(name)) return true;
+  return false;
+}
+
 export const DEFAULT_VOICE_SETTINGS = {
   voiceURI: '',
   rate: 0.96,
@@ -101,7 +128,9 @@ function getRawVoices(sourceVoices = null) {
  */
 export function getAvailableThaiVoices(sourceVoices = null) {
   const voices = getRawVoices(sourceVoices);
-  const thaiVoices = voices.filter((v) => v && /^th/i.test(v.lang || ''));
+  const thaiVoices = voices.filter(
+    (v) => v && /^th/i.test(v.lang || '') && !isEspeakVariantVoice(v)
+  );
   const seen = new Set();
   const list = [];
   for (const v of thaiVoices) {
@@ -114,15 +143,40 @@ export function getAvailableThaiVoices(sourceVoices = null) {
       name,
       lang: String(v.lang || 'th-TH'),
       localService: Boolean(v.localService),
+      isRobotic: isRoboticEspeakVoice(v),
     });
   }
   return list.sort((a, b) => {
+    if (a.isRobotic !== b.isRobotic) return a.isRobotic ? 1 : -1;
     if (a.localService !== b.localService) return a.localService ? -1 : 1;
     const aPref = PREFERRED_VOICE_RE.test(a.name) ? 0 : 1;
     const bPref = PREFERRED_VOICE_RE.test(b.name) ? 0 : 1;
     if (aPref !== bPref) return aPref - bPref;
     return a.name.localeCompare(b.name);
   });
+}
+
+export function hasNaturalThaiVoice(sourceVoices = null) {
+  const voices = getRawVoices(sourceVoices);
+  return voices.some(
+    (v) => v && /^th/i.test(v.lang || '') && !isRoboticEspeakVoice(v)
+  );
+}
+
+/**
+ * Decides whether speech should use the server-side /api/tts endpoint.
+ * - Explicit SERVER_TTS_VOICE_URI => always true
+ * - Explicit OS voiceURI => always false
+ * - Auto mode ('') => false while voices are not yet loaded (protects macOS/Windows startup),
+ *   and true only when voices loaded with zero natural Thai voices (e.g. Linux Firefox eSpeak-NG).
+ */
+export function shouldUseServerTts(preferredVoiceURI = '', sourceVoices = null) {
+  const pref = typeof preferredVoiceURI === 'string' ? preferredVoiceURI.trim() : '';
+  if (pref === SERVER_TTS_VOICE_URI) return true;
+  if (pref !== '') return false;
+  const raw = getRawVoices(sourceVoices);
+  if (raw.length === 0) return false;
+  return !hasNaturalThaiVoice(raw);
 }
 
 export function subscribeVoicesChanged(callback) {
@@ -160,17 +214,20 @@ export function pickThaiVoice(preferredVoiceURI = '', sourceVoices = null) {
   if (thaiVoices.length === 0) return null;
 
   const pref = typeof preferredVoiceURI === 'string' ? preferredVoiceURI.trim() : '';
-  if (pref) {
+  if (pref && pref !== SERVER_TTS_VOICE_URI) {
     const exact = thaiVoices.find((v) => v.voiceURI === pref || v.name === pref);
     if (exact) return exact;
   }
 
+  const natural = thaiVoices.filter((v) => !isRoboticEspeakVoice(v));
+  const pool = natural.length > 0 ? natural : thaiVoices;
+
   return (
-    thaiVoices.find((v) => v.localService && PREFERRED_VOICE_RE.test(v.name || '')) ||
-    thaiVoices.find((v) => v.localService && !/siri/i.test(v.name || '')) ||
-    thaiVoices.find((v) => v.localService) ||
-    thaiVoices.find((v) => PREFERRED_VOICE_RE.test(v.name || '')) ||
-    thaiVoices[0]
+    pool.find((v) => v.localService && PREFERRED_VOICE_RE.test(v.name || '')) ||
+    pool.find((v) => v.localService && !/siri/i.test(v.name || '')) ||
+    pool.find((v) => v.localService) ||
+    pool.find((v) => PREFERRED_VOICE_RE.test(v.name || '')) ||
+    pool[0]
   );
 }
 
@@ -249,6 +306,160 @@ export function splitSpeechChunks(raw, maxLen = 85) {
   return merged;
 }
 
+function speakChunksViaServerTts(
+  chunks,
+  {
+    rate = DEFAULT_VOICE_SETTINGS.rate,
+    volume = DEFAULT_VOICE_SETTINGS.volume,
+    maxWaitMs = 20000,
+    onStart,
+    onEnd,
+    onCancel,
+    onFallback,
+  } = {}
+) {
+  let finished = false;
+  let notifiedStart = false;
+  let activeAudio = null;
+  let safetyTimer = null;
+  let chunkTimer = null;
+
+  const clearTimers = () => {
+    if (safetyTimer) {
+      clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
+    if (chunkTimer) {
+      clearTimeout(chunkTimer);
+      chunkTimer = null;
+    }
+  };
+
+  const cleanupAudio = () => {
+    if (!activeAudio) return;
+    const audio = activeAudio;
+    activeAudio = null;
+    audio.onplaying = null;
+    audio.onended = null;
+    audio.onerror = null;
+    try {
+      audio.pause?.();
+      audio.removeAttribute?.('src');
+      audio.src = '';
+    } catch {
+      // ignore audio teardown errors
+    }
+  };
+
+  const notifyStartOnce = () => {
+    if (!notifiedStart && !finished) {
+      notifiedStart = true;
+      onStart?.();
+    }
+  };
+
+  let cancel = null;
+
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimers();
+    cleanupAudio();
+    if (activeSpeechCancel === cancel) {
+      activeSpeechCancel = null;
+    }
+    onEnd?.();
+  };
+
+  cancel = () => {
+    if (finished) return;
+    finished = true;
+    clearTimers();
+    cleanupAudio();
+    if (activeSpeechCancel === cancel) {
+      activeSpeechCancel = null;
+    }
+    onCancel?.();
+  };
+
+  activeSpeechCancel = cancel;
+
+  const effectiveMaxWait = Math.max(maxWaitMs, chunks.length * 10000);
+  safetyTimer = setTimeout(finish, effectiveMaxWait);
+
+  const playChunk = (index) => {
+    if (finished) return;
+    if (index >= chunks.length) {
+      finish();
+      return;
+    }
+
+    const url = `/api/tts?lang=th&text=${encodeURIComponent(chunks[index])}`;
+    let audio;
+    try {
+      audio = new globalThis.Audio(url);
+    } catch {
+      if (index === 0 && !notifiedStart && onFallback) {
+        finished = true;
+        clearTimers();
+        if (activeSpeechCancel === cancel) activeSpeechCancel = null;
+        onFallback();
+        return;
+      }
+      finish();
+      return;
+    }
+
+    activeAudio = audio;
+    audio.volume = volume;
+    try {
+      audio.playbackRate = rate;
+    } catch {
+      // ignore if playbackRate is unsupported
+    }
+
+    const handleFailure = () => {
+      if (finished) return;
+      cleanupAudio();
+      if (index === 0 && !notifiedStart && onFallback) {
+        finished = true;
+        clearTimers();
+        if (activeSpeechCancel === cancel) activeSpeechCancel = null;
+        onFallback();
+        return;
+      }
+      if (chunkTimer) clearTimeout(chunkTimer);
+      chunkTimer = setTimeout(() => playChunk(index + 1), 60);
+    };
+
+    audio.onplaying = () => {
+      if (finished) return;
+      notifyStartOnce();
+    };
+    audio.onended = () => {
+      if (finished) return;
+      cleanupAudio();
+      if (chunkTimer) clearTimeout(chunkTimer);
+      chunkTimer = setTimeout(() => playChunk(index + 1), 80);
+    };
+    audio.onerror = handleFailure;
+
+    try {
+      const playResult = audio.play?.();
+      if (playResult && typeof playResult.then === 'function') {
+        playResult.catch(handleFailure);
+      } else {
+        notifyStartOnce();
+      }
+    } catch {
+      handleFailure();
+    }
+  };
+
+  playChunk(0);
+  return cancel;
+}
+
 export function speakThai(
   text,
   {
@@ -263,6 +474,7 @@ export function speakThai(
     volume = DEFAULT_VOICE_SETTINGS.volume,
     cancelPrev = true,
     maxWaitMs = 20000,
+    _skipServerTts = false,
   } = {}
 ) {
   const chunks = splitSpeechChunks(text, 85);
@@ -281,6 +493,36 @@ export function speakThai(
   }
 
   if (chime && chimeEnabled !== false) playChime(chime);
+
+  if (
+    !_skipServerTts &&
+    shouldUseServerTts(voiceURI) &&
+    typeof globalThis.Audio === 'function'
+  ) {
+    return speakChunksViaServerTts(chunks, {
+      rate: safeRate,
+      volume: safeVolume,
+      maxWaitMs,
+      onStart,
+      onEnd,
+      onCancel,
+      onFallback: () =>
+        speakThai(text, {
+          onStart,
+          onEnd,
+          onCancel,
+          chime: '',
+          chimeEnabled: false,
+          voiceURI: '',
+          rate: safeRate,
+          pitch: safePitch,
+          volume: safeVolume,
+          cancelPrev: false,
+          maxWaitMs,
+          _skipServerTts: true,
+        }),
+    });
+  }
 
   if (typeof window === 'undefined' || !window.speechSynthesis) {
     let done = false;
@@ -526,13 +768,28 @@ export function speakCountdownDigit(
   }
 
   if (chimeEnabled !== false) playChime('tick');
+  const safeRate = clampNumber(Number(rate) * 1.18, 0.85, 1.5, 1.15, 2);
+  const safePitch = clampNumber(pitch, 0.6, 1.4, 1.05, 2);
+  const safeVolume = clampNumber(volume, 0.1, 1.0, 1.0, 2);
+
+  if (shouldUseServerTts(voiceURI) && typeof globalThis.Audio === 'function') {
+    return speakChunksViaServerTts([String(num)], {
+      rate: safeRate,
+      volume: safeVolume,
+      maxWaitMs: 1800,
+      onStart,
+      onEnd,
+      onCancel,
+      onFallback: () => {
+        onEnd?.();
+      },
+    });
+  }
+
   if (typeof window === 'undefined' || !window.speechSynthesis) {
     onEnd?.();
     return () => {};
   }
-  const safeRate = clampNumber(Number(rate) * 1.18, 0.85, 1.5, 1.15, 2);
-  const safePitch = clampNumber(pitch, 0.6, 1.4, 1.05, 2);
-  const safeVolume = clampNumber(volume, 0.1, 1.0, 1.0, 2);
 
   let finished = false;
   let notifiedStart = false;

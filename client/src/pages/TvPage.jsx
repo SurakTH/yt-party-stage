@@ -8,6 +8,7 @@ import {
   ExternalLink,
   History,
   ListMusic,
+  Lock,
   Maximize2,
   Megaphone,
   Minimize2,
@@ -23,6 +24,7 @@ import {
   Sparkles,
   Trash2,
   Trophy,
+  Unlock,
   Volume2,
   X,
 } from 'lucide-react';
@@ -54,6 +56,25 @@ import {
   subscribeVoicesChanged,
 } from '../utils/siriVoice.js';
 
+function isRawIpHostname(hostname) {
+  if (!hostname) return false;
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':');
+}
+
+function isLoopbackHostname(hostname) {
+  if (!hostname) return false;
+  const h = String(hostname).toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+}
+
+function getEmbedErrorHeading(embedError) {
+  if (embedError?.tooManyErrors) return 'พบคลิปเล่นไม่ได้ติดกัน 3 เพลง';
+  const code = Number(embedError?.code);
+  if (code === 5) return 'เครื่องเล่น HTML5 ของ YouTube ขัดข้อง';
+  if (code === 100) return 'ไม่พบคลิปนี้หรือถูกตั้งเป็นส่วนตัว';
+  return 'คลิปนี้เล่นแบบฝังนอก YouTube ไม่ได้';
+}
+
 function formatTimer(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return '';
   const clamped = Math.max(0, Math.floor(totalSeconds));
@@ -77,6 +98,11 @@ export function TvPage() {
     transitionEvent,
     clearTransitionEvent,
     hostPin,
+    clientId,
+    isLocalHost,
+    sessionInfoLoaded,
+    isHostUnlocked,
+    logoutHost,
     addSong,
     removeSong,
     reorderQueue,
@@ -142,6 +168,10 @@ export function TvPage() {
   const [showAnnounceModal, setShowAnnounceModal] = useState(false);
   const [showSpinModal, setShowSpinModal] = useState(false);
   const [duplicateConfirm, setDuplicateConfirm] = useState(null);
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [pendingDrawer, setPendingDrawer] = useState(null);
   const [siriResetNonce, setSiriResetNonce] = useState(0);
   const [activityPausedForSiri, setActivityPausedForSiri] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(() => isAudioUnlocked());
@@ -943,7 +973,11 @@ export function TvPage() {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       const key = e.key.toLowerCase();
       if (key === 'escape') {
-        if (duplicateConfirm) setDuplicateConfirm(null);
+        if (showPinModal) {
+          setShowPinModal(false);
+          setPendingDrawer(null);
+          setPinError('');
+        } else if (duplicateConfirm) setDuplicateConfirm(null);
         else if (welcomeSplash) {
           welcomeCleanupRef.current?.();
           welcomeCleanupRef.current = null;
@@ -962,31 +996,41 @@ export function TvPage() {
         toggleFullscreen();
       } else if (e.code === 'Space' && activeControlMedia) {
         e.preventDefault();
-        sendPlayerCmd(state?.playerState?.isPlaying ? 'pause' : 'play');
+        if (requireHostUnlock()) {
+          sendPlayerCmd(state?.playerState?.isPlaying ? 'pause' : 'play');
+        }
       } else if (key === 'n' && effectiveMode === 'karaoke' && nowPlaying) {
         e.preventDefault();
-        sendPlayerCmd('skip');
+        if (requireHostUnlock()) {
+          sendPlayerCmd('skip');
+        }
       } else if (
         e.code === 'ArrowLeft' &&
         activeControlMedia &&
         !playerProgress?.isLiveStream
       ) {
         e.preventDefault();
-        sendPlayerCmd('seek-relative', -10);
+        if (requireHostUnlock()) {
+          sendPlayerCmd('seek-relative', -10);
+        }
       } else if (
         e.code === 'ArrowRight' &&
         activeControlMedia &&
         !playerProgress?.isLiveStream
       ) {
         e.preventDefault();
-        sendPlayerCmd('seek-relative', 10);
+        if (requireHostUnlock()) {
+          sendPlayerCmd('seek-relative', 10);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     drawer,
+    showPinModal,
     duplicateConfirm,
+    isHostUnlocked,
     welcomeSplash,
     showAnnounceModal,
     showSpinModal,
@@ -1057,13 +1101,68 @@ export function TvPage() {
     }
   };
 
+  const isRawIpTvOrigin =
+    typeof window !== 'undefined' && isRawIpHostname(window.location.hostname);
+  const isInsecureRemoteTvOrigin =
+    typeof window !== 'undefined' &&
+    window.location.protocol !== 'https:' &&
+    !isLoopbackHostname(window.location.hostname);
+
+  const showHostLockUi = Boolean(
+    sessionInfoLoaded && !isLocalHost && state?.settings?.pinEnabled
+  );
+
+  const requireHostUnlock = (targetDrawer = null) => {
+    if (isHostUnlocked) return true;
+    setPendingDrawer(targetDrawer);
+    setPinError('');
+    setShowPinModal(true);
+    return false;
+  };
+
+  const handleTvPinSubmit = async (e) => {
+    e.preventDefault();
+    const res = await verifyPin(pinInput.trim());
+    if (res?.ok) {
+      setShowPinModal(false);
+      setPinInput('');
+      setPinError('');
+      showToast('ปลดล็อกสิทธิ์ Host บนจอ TV แล้ว!');
+      if (pendingDrawer) {
+        setDrawer(pendingDrawer);
+        setPendingDrawer(null);
+      }
+    } else {
+      setPinError(res?.error || 'รหัส Host PIN ไม่ถูกต้อง');
+    }
+  };
+
   const dockProps = {
     queueCount: activeQueue.length,
     showQr: showQrOnTv,
     isFullscreen,
     drawer,
     alwaysVisible: Boolean(drawer || !nowPlaying || effectiveMode !== 'karaoke'),
-    onOpenDrawer: (name) => setDrawer((curr) => (curr === name ? null : name)),
+    showHostLockUi,
+    isHostUnlocked,
+    onToggleHostLock: () => {
+      if (isHostUnlocked) {
+        logoutHost();
+        if (drawer === 'schedule' || drawer === 'settings') setDrawer(null);
+        showToast('ล็อกโหมด Host บนจอ TV แล้ว');
+      } else {
+        setPendingDrawer(null);
+        setPinError('');
+        setShowPinModal(true);
+      }
+    },
+    onOpenDrawer: (name) => {
+      if ((name === 'schedule' || name === 'settings') && !isHostUnlocked) {
+        requireHostUnlock(name);
+        return;
+      }
+      setDrawer((curr) => (curr === name ? null : name));
+    },
     onToggleQr: emitTvToggleQr,
     onToggleFs: toggleFullscreen,
   };
@@ -1148,24 +1247,66 @@ export function TvPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 {/* Playback Controls */}
                 <div className="surface-panel" style={{ padding: 14 }}>
+                  {!isHostUnlocked && showHostLockUi && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '8px 10px',
+                        marginBottom: 10,
+                        borderRadius: 10,
+                        background: 'rgba(245, 158, 11, 0.14)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        fontSize: 'var(--text-sm)',
+                        color: 'var(--champagne-bright)',
+                      }}
+                    >
+                      <span>โหมดแขก: ปลดล็อก PIN เพื่อควบคุมเครื่องเล่น</span>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.78rem', flexShrink: 0 }}
+                        onClick={() => requireHostUnlock()}
+                      >
+                        <Lock size={13} />
+                        ปลดล็อก
+                      </button>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                     <button
                       className="btn-primary"
                       style={{ flex: 1 }}
-                      onClick={() =>
-                        sendPlayerCmd(state.playerState.isPlaying ? 'pause' : 'play')
-                      }
+                      onClick={() => {
+                        if (requireHostUnlock()) {
+                          sendPlayerCmd(state.playerState.isPlaying ? 'pause' : 'play');
+                        }
+                      }}
                     >
                       {state.playerState.isPlaying ? <Pause size={17} /> : <Play size={17} />}
                       {state.playerState.isPlaying ? 'หยุด' : 'เล่น'}
                     </button>
                     {effectiveMode !== 'youtube_live' && (
-                      <button className="btn-secondary" style={{ flex: 1 }} onClick={() => sendPlayerCmd('skip')}>
+                      <button
+                        className="btn-secondary"
+                        style={{ flex: 1 }}
+                        onClick={() => {
+                          if (requireHostUnlock()) sendPlayerCmd('skip');
+                        }}
+                      >
                         <SkipForward size={17} />
                         ข้ามเพลง
                       </button>
                     )}
-                    <button className="btn-secondary" style={{ flex: 1 }} onClick={() => sendPlayerCmd('replay')}>
+                    <button
+                      className="btn-secondary"
+                      style={{ flex: 1 }}
+                      onClick={() => {
+                        if (requireHostUnlock()) sendPlayerCmd('replay');
+                      }}
+                    >
                       <RotateCcw size={17} />
                       เริ่มใหม่
                     </button>
@@ -1174,7 +1315,9 @@ export function TvPage() {
                     <button
                       className="btn-secondary"
                       style={{ minHeight: 38, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
-                      onClick={() => setShowAnnounceModal(true)}
+                      onClick={() => {
+                        if (requireHostUnlock()) setShowAnnounceModal(true);
+                      }}
                     >
                       <Megaphone size={15} color="var(--champagne)" />
                       ประกาศสิริ
@@ -1182,7 +1325,9 @@ export function TvPage() {
                     <button
                       className="btn-secondary"
                       style={{ minHeight: 38, padding: '6px 8px', fontSize: 'var(--text-sm)' }}
-                      onClick={() => setShowSpinModal(true)}
+                      onClick={() => {
+                        if (requireHostUnlock()) setShowSpinModal(true);
+                      }}
                     >
                       <Dices size={15} color="var(--champagne)" />
                       วงล้อสุ่ม
@@ -1225,9 +1370,15 @@ export function TvPage() {
                     activeMedia={activeControlMedia}
                     isLiveSlot={Boolean(activeControlMedia?.isLiveSlot)}
                     progress={playerProgress}
-                    onSeekRelative={(delta) => sendPlayerCmd('seek-relative', delta)}
-                    onSeekTo={(sec) => sendPlayerCmd('seek-to', sec)}
-                    onSeekLive={() => sendPlayerCmd('seek-live')}
+                    onSeekRelative={(delta) => {
+                      if (requireHostUnlock()) sendPlayerCmd('seek-relative', delta);
+                    }}
+                    onSeekTo={(sec) => {
+                      if (requireHostUnlock()) sendPlayerCmd('seek-to', sec);
+                    }}
+                    onSeekLive={() => {
+                      if (requireHostUnlock()) sendPlayerCmd('seek-live');
+                    }}
                     showToast={showToast}
                   />
 
@@ -1242,7 +1393,9 @@ export function TvPage() {
                           : []
                       }
                       openUp={true}
-                      onChange={(val) => sendPlayerCmd('captions', val)}
+                      onChange={(val) => {
+                        if (requireHostUnlock()) sendPlayerCmd('captions', val);
+                      }}
                       style={{ width: '100%' }}
                     />
                   </div>
@@ -1382,7 +1535,9 @@ export function TvPage() {
                       <button
                         className="btn-danger"
                         style={{ minHeight: 34, padding: '4px 10px', fontSize: 'var(--text-sm)' }}
-                        onClick={() => clearQueue(selectedQueueKey)}
+                        onClick={() => {
+                          if (requireHostUnlock()) clearQueue(selectedQueueKey);
+                        }}
                       >
                         ล้างคิว
                       </button>
@@ -1465,12 +1620,14 @@ export function TvPage() {
                             >
                               ท้ายคิว
                             </button>
-                            <button
-                              className="queue-action-btn"
-                              onClick={() => removeSong(song.id, selectedQueueKey)}
-                            >
-                              <Trash2 size={13} color="var(--crimson)" />
-                            </button>
+                            {(isHostUnlocked || song.clientId === clientId) && (
+                              <button
+                                className="queue-action-btn"
+                                onClick={() => removeSong(song.id, selectedQueueKey)}
+                              >
+                                <Trash2 size={13} color="var(--crimson)" />
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1715,11 +1872,53 @@ export function TvPage() {
             >
               <div className="surface-panel" style={{ maxWidth: 480, textAlign: 'center' }}>
                 <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
-                  คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube
+                  {getEmbedErrorHeading(embedError)}
                 </h2>
-                <p style={{ color: 'var(--text-mist)', margin: '0 0 20px' }}>
+                <p style={{ color: 'var(--text-mist)', margin: '0 0 10px' }}>
                   {embedError.title || activeSlot.title}
                 </p>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)', marginBottom: 14 }}>
+                  YouTube Error {embedError.code || 150}
+                </div>
+                {isRawIpTvOrigin && [101, 150, 153].includes(Number(embedError.code)) && (
+                  <div
+                    style={{
+                      textAlign: 'left',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.5,
+                      padding: '10px 12px',
+                      marginBottom: 16,
+                      borderRadius: 10,
+                      background: 'rgba(245, 158, 11, 0.14)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      color: 'var(--champagne-bright)',
+                    }}
+                  >
+                    YouTube มักบล็อกการฝังคลิปเมื่อเปิดหน้า <code>/tv</code> ผ่านเลข IP โดยตรง ({window.location.hostname})
+                    — แนะนำเปิดหน้า <code>/tv</code> ผ่าน <code>http://localhost:3456/tv</code>, HTTPS (เช่น <code>tailscale serve</code>),
+                    หรือ SSH Tunnel (<code>ssh -L 3456:127.0.0.1:3456</code>) แทน (มือถือแขกยังเข้าผ่าน LAN IP ได้ปกติ)
+                  </div>
+                )}
+                {!isRawIpTvOrigin && Number(embedError.code) === 5 && (
+                  <div
+                    style={{
+                      textAlign: 'left',
+                      fontSize: '0.8rem',
+                      lineHeight: 1.5,
+                      padding: '10px 12px',
+                      marginBottom: 16,
+                      borderRadius: 10,
+                      background: 'rgba(245, 158, 11, 0.14)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      color: 'var(--champagne-bright)',
+                    }}
+                  >
+                    Error 5 มักเกิดตอน YouTube โหลดโฆษณาหรือตัวบล็อกโฆษณาขัดจังหวะ
+                    {isInsecureRemoteTvOrigin
+                      ? ' โดยเฉพาะเมื่อเปิดผ่าน HTTP นอก localhost (เช่น .local หรือ nip.io) — แนะนำใช้ http://localhost:3456/tv, HTTPS (tailscale serve), หรือ SSH Tunnel แทน'
+                      : ' — ลองกดเริ่มใหม่หรือปิดส่วนขยายบล็อกโฆษณาชั่วคราว'}
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
                   <a
                     href={`https://www.youtube.com/watch?v=${embedError.videoId}`}
@@ -1900,21 +2099,68 @@ export function TvPage() {
             >
               <div className="surface-panel" style={{ maxWidth: 480, textAlign: 'center' }}>
                 <h2 className="font-display" style={{ fontSize: '1.35rem', margin: '0 0 8px' }}>
-                  {embedError.tooManyErrors
-                    ? 'พบคลิปเล่นไม่ได้ติดกัน 3 เพลง'
-                    : 'คลิปนี้เจ้าของไม่อนุญาตให้เล่นนอก YouTube'}
+                  {getEmbedErrorHeading(embedError)}
                 </h2>
-                <p style={{ color: 'var(--text-mist)', margin: '0 0 20px' }}>
+                <p style={{ color: 'var(--text-mist)', margin: '0 0 10px' }}>
                   {embedError.tooManyErrors
                     ? 'อาจเกิดจากเน็ตสะดุดหรือ YouTube ชะลอการโหลด — หยุดข้ามอัตโนมัติชั่วคราวเพื่อให้คุณเลือกเอง'
                     : nowPlaying.title}
                 </p>
+                {!embedError.tooManyErrors && (
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-mist)', marginBottom: 14 }}>
+                    YouTube Error {embedError.code || 150}
+                  </div>
+                )}
+                {isRawIpTvOrigin &&
+                  !embedError.tooManyErrors &&
+                  [101, 150, 153].includes(Number(embedError.code)) && (
+                    <div
+                      style={{
+                        textAlign: 'left',
+                        fontSize: '0.8rem',
+                        lineHeight: 1.5,
+                        padding: '10px 12px',
+                        marginBottom: 16,
+                        borderRadius: 10,
+                        background: 'rgba(245, 158, 11, 0.14)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        color: 'var(--champagne-bright)',
+                      }}
+                    >
+                      YouTube มักบล็อกการฝังคลิปเมื่อเปิดหน้า <code>/tv</code> ผ่านเลข IP โดยตรง ({window.location.hostname})
+                      — แนะนำเปิดหน้า <code>/tv</code> ผ่าน <code>http://localhost:3456/tv</code>, HTTPS (เช่น <code>tailscale serve</code>),
+                      หรือ SSH Tunnel (<code>ssh -L 3456:127.0.0.1:3456</code>) แทน (มือถือแขกยังเข้าผ่าน LAN IP ได้ปกติ)
+                    </div>
+                  )}
+                {!isRawIpTvOrigin &&
+                  !embedError.tooManyErrors &&
+                  Number(embedError.code) === 5 && (
+                    <div
+                      style={{
+                        textAlign: 'left',
+                        fontSize: '0.8rem',
+                        lineHeight: 1.5,
+                        padding: '10px 12px',
+                        marginBottom: 16,
+                        borderRadius: 10,
+                        background: 'rgba(245, 158, 11, 0.14)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        color: 'var(--champagne-bright)',
+                      }}
+                    >
+                      Error 5 มักเกิดตอน YouTube โหลดโฆษณาหรือตัวบล็อกโฆษณาขัดจังหวะ
+                      {isInsecureRemoteTvOrigin
+                        ? ' โดยเฉพาะเมื่อเปิดผ่าน HTTP นอก localhost (เช่น .local หรือ nip.io) — แนะนำใช้ http://localhost:3456/tv, HTTPS (tailscale serve), หรือ SSH Tunnel แทน'
+                        : ' — ลองกดลองเล่นใหม่หรือปิดส่วนขยายบล็อกโฆษณาชั่วคราว'}
+                    </div>
+                  )}
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-                  {embedError.tooManyErrors && (
+                  {(embedError.tooManyErrors || Number(embedError.code) === 5) && (
                     <button
                       type="button"
                       className="btn-secondary"
                       onClick={() => {
+                        if (!requireHostUnlock()) return;
                         consecutiveErrorsRef.current = 0;
                         sendPlayerCmd('replay');
                         setEmbedError(null);
@@ -2459,6 +2705,83 @@ export function TvPage() {
           </div>
         </div>
       )}
+      {showPinModal && !isHostUnlocked && (
+        <div
+          className="drawer-backdrop"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 95,
+            padding: 20,
+          }}
+          onClick={() => {
+            setShowPinModal(false);
+            setPendingDrawer(null);
+            setPinError('');
+          }}
+        >
+          <form
+            className="surface-panel"
+            style={{ width: '100%', maxWidth: 380, padding: 20 }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleTvPinSubmit}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <strong className="font-display" style={{ fontSize: 'var(--text-lg)' }}>
+                ปลดล็อกสิทธิ์ Host บนจอ TV
+              </strong>
+              <button
+                type="button"
+                className="btn-icon"
+                aria-label="ปิด"
+                onClick={() => {
+                  setShowPinModal(false);
+                  setPendingDrawer(null);
+                  setPinError('');
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', margin: '0 0 12px' }}>
+              เนื่องจากเปิดหน้าจอ /tv จากเครื่องอื่น กรุณากรอก Host PIN เพื่อควบคุมเครื่องเล่น ตาราง และตั้งค่า
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              className="field-input"
+              placeholder="กรอกรหัส Host PIN (ค่าเริ่มต้น 1234)"
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              autoFocus
+              style={{ width: '100%', marginBottom: 10 }}
+            />
+            {pinError && (
+              <p style={{ color: 'var(--crimson)', fontSize: 'var(--text-sm)', margin: '0 0 10px' }}>
+                {pinError}
+              </p>
+            )}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setShowPinModal(false);
+                  setPendingDrawer(null);
+                  setPinError('');
+                }}
+              >
+                ยกเลิก
+              </button>
+              <button type="submit" className="btn-primary">
+                <Unlock size={15} />
+                ปลดล็อก
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </>
   );
 }
@@ -2483,6 +2806,9 @@ function TvDock({
   isFullscreen,
   drawer,
   alwaysVisible,
+  showHostLockUi,
+  isHostUnlocked,
+  onToggleHostLock,
   onOpenDrawer,
   onToggleQr,
   onToggleFs,
@@ -2513,6 +2839,23 @@ function TvDock({
         <Settings size={17} />
         ตั้งค่า &amp; สิริ
       </button>
+      {showHostLockUi && (
+        <button
+          className={isHostUnlocked ? 'btn-secondary' : 'btn-primary'}
+          style={{ minHeight: 42, padding: isHostUnlocked ? '8px 12px' : '8px 14px' }}
+          onClick={onToggleHostLock}
+          title={isHostUnlocked ? 'โหมด Host เปิดอยู่ (กดเพื่อล็อก)' : 'ปลดล็อกโหมด Host ด้วย PIN'}
+        >
+          {isHostUnlocked ? (
+            <Unlock size={17} color="var(--mint)" />
+          ) : (
+            <>
+              <Lock size={16} />
+              ปลดล็อก Host
+            </>
+          )}
+        </button>
+      )}
       <button
         className={showQr ? 'btn-primary' : 'btn-secondary'}
         style={{ minHeight: 42, padding: '8px 12px' }}
