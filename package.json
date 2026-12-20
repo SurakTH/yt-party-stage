@@ -1,6 +1,6 @@
 {
   "name": "party-karaoke",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "Local-first Party Karaoke, MV Queue & Auto-Schedule TV Display Web App (Tailscale ready)",
   "license": "MIT",
   "type": "module",

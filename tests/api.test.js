@@ -1510,3 +1510,93 @@ test('Schedule bug fixes: waitingForSongEnd ticks/skip/pause, extend preservatio
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('TTS voices API, isRobotic relay, server:voices-list, and Host-only tts:refresh-voices', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-tts-api-'));
+  const dataFilePath = path.join(tempDir, 'state.json');
+
+  const srv = createKaraokeServer({
+    port: 0,
+    dataFilePath,
+    startTicker: false,
+    trustLocalhost: false,
+  });
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const guest = createClient(baseUrl, { transports: ['websocket'] });
+  const tv = createClient(baseUrl, { transports: ['websocket'] });
+
+  try {
+    const serverVoicesPromise = new Promise((resolve) => {
+      guest.once('server:voices-list', resolve);
+    });
+    await Promise.all([
+      new Promise((r) => guest.on('connect', r)),
+      new Promise((r) => tv.on('connect', r)),
+    ]);
+    const initialServerVoices = await serverVoicesPromise;
+    assert.ok(Array.isArray(initialServerVoices));
+
+    tv.emit('tv:register');
+
+    // GET /api/tts/voices returns ok + platform + voices array
+    const voicesResp = await fetch(`${baseUrl}/api/tts/voices`);
+    assert.equal(voicesResp.status, 200);
+    const voicesJson = await voicesResp.json();
+    assert.equal(voicesJson.ok, true);
+    assert.equal(voicesJson.platform, process.platform);
+    assert.ok(Array.isArray(voicesJson.voices));
+
+    // Unknown macOS voice rejected with 400
+    const badMacResp = await fetch(
+      `${baseUrl}/api/tts?voice=${encodeURIComponent('macos:NonExistentVoice')}&text=${encodeURIComponent('ทดสอบ')}`
+    );
+    assert.equal(badMacResp.status, 400);
+
+    // tv:voices preserves isRobotic flag when broadcast via tv:voices-list
+    const voicesListPromise = new Promise((resolve) => {
+      guest.once('tv:voices-list', resolve);
+    });
+    tv.emit('tv:voices', {
+      voices: [
+        {
+          voiceURI: 'espeak-ng:th',
+          name: 'Thai',
+          lang: 'th-TH',
+          localService: true,
+          isRobotic: true,
+        },
+        {
+          voiceURI: 'com.apple.voice.compact.th-TH.Kanya',
+          name: 'Kanya',
+          lang: 'th-TH',
+          localService: true,
+          isRobotic: false,
+        },
+      ],
+    });
+    const relayed = await voicesListPromise;
+    assert.equal(relayed.length, 2);
+    assert.equal(relayed[0].isRobotic, true);
+    assert.equal(relayed[1].isRobotic, false);
+
+    // Unauthorized guest cannot trigger tts:refresh-voices
+    const unauthRefresh = await emitWithAck(guest, 'tts:refresh-voices', {});
+    assert.equal(unauthRefresh.ok, false);
+
+    // Authorized Host triggers tts:refresh-voices -> notifies TV with tv:refresh-voices
+    const tvRefreshPromise = new Promise((resolve) => {
+      tv.once('tv:refresh-voices', () => resolve(true));
+    });
+    const authRefresh = await emitWithAck(guest, 'tts:refresh-voices', { pin: '1234' });
+    assert.equal(authRefresh.ok, true);
+    assert.ok(Array.isArray(authRefresh.serverVoices));
+    assert.equal(await tvRefreshPromise, true);
+  } finally {
+    guest.disconnect();
+    tv.disconnect();
+    await srv.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

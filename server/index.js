@@ -8,7 +8,12 @@ import { nanoid } from 'nanoid';
 import QRCode from 'qrcode';
 import { Server as SocketIOServer } from 'socket.io';
 import { buildJoinUrls, detectNetworkAddresses } from './network.js';
-import { fetchGoogleTtsAudio } from './tts.js';
+import {
+  fetchGoogleTtsAudio,
+  listMacOsThaiVoices,
+  MACOS_TTS_VOICE_PREFIX,
+  synthesizeMacOsTtsAudio,
+} from './tts.js';
 import {
   computeScheduleState,
   parseTimeToSeconds,
@@ -275,6 +280,29 @@ export function createKaraokeServer(options = {}) {
     tracks: [],
   };
   let lastTvVoices = [];
+  let lastServerVoices = [];
+  let serverVoicesInitPromise = null;
+
+  async function refreshServerVoices({ forceRefresh = false } = {}) {
+    const voices = await listMacOsThaiVoices({ forceRefresh });
+    lastServerVoices = voices;
+    return voices;
+  }
+
+  function ensureServerVoicesLoaded() {
+    if (process.platform !== 'darwin') return Promise.resolve([]);
+    if (!serverVoicesInitPromise) {
+      serverVoicesInitPromise = refreshServerVoices({ forceRefresh: false })
+        .then((voices) => {
+          if (voices.length > 0) {
+            io.emit('server:voices-list', lastServerVoices);
+          }
+          return voices;
+        })
+        .catch(() => []);
+    }
+    return serverVoicesInitPromise;
+  }
   let seekNonce = 0;
   const reactionCooldownMap = new Map();
   const ALLOWED_EMOJIS = new Set(['🔥', '👏', '❤️', '🎉', '🎤']);
@@ -536,11 +564,26 @@ export function createKaraokeServer(options = {}) {
     });
   });
 
+  app.get('/api/tts/voices', async (req, res) => {
+    if (!checkTtsRateLimit(getClientIp(req))) {
+      return res.status(429).json({ ok: false, error: 'เรียกข้อมูลเสียงเร็วเกินไป กรุณารอสักครู่' });
+    }
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const voices = await refreshServerVoices({ forceRefresh });
+    if (forceRefresh) {
+      io.emit('server:voices-list', lastServerVoices);
+    }
+    return res.json({ ok: true, platform: process.platform, voices });
+  });
+
   app.get('/api/tts', async (req, res) => {
     if (!checkTtsRateLimit(getClientIp(req))) {
       return res.status(429).json({ ok: false, error: 'เรียกเสียง TTS เร็วเกินไป กรุณารอสักครู่' });
     }
-    const result = await fetchGoogleTtsAudio(req.query.text, req.query.lang || 'th');
+    const voiceParam = typeof req.query.voice === 'string' ? req.query.voice.trim() : '';
+    const result = voiceParam.startsWith(MACOS_TTS_VOICE_PREFIX)
+      ? await synthesizeMacOsTtsAudio(req.query.text, voiceParam)
+      : await fetchGoogleTtsAudio(req.query.text, req.query.lang || 'th');
     if (!result.ok) {
       return res.status(result.status || 502).json({ ok: false, error: result.error });
     }
@@ -696,6 +739,8 @@ export function createKaraokeServer(options = {}) {
     socket.emit('player:progress', lastPlayerProgress);
     socket.emit('player:caption-tracks', lastCaptionTracks);
     socket.emit('tv:voices-list', lastTvVoices);
+    socket.emit('server:voices-list', lastServerVoices);
+    ensureServerVoicesLoaded();
 
     socket.on('tv:register', () => {
       tvSocketIds.add(socket.id);
@@ -781,11 +826,26 @@ export function createKaraokeServer(options = {}) {
           name: name || voiceURI,
           lang: sanitizeText(v.lang, 32) || 'th-TH',
           localService: Boolean(v.localService),
+          isRobotic: Boolean(v.isRobotic),
         });
         if (voices.length >= 60) break;
       }
       lastTvVoices = voices;
       io.emit('tv:voices-list', lastTvVoices);
+    });
+
+    socket.on('tts:refresh-voices', async (payload = {}, ack) => {
+      const auth = isHostAuthorized(payload?.pin, ip);
+      if (!auth.ok) return ack?.({ ok: false, error: auth.error });
+      if (!checkTtsRateLimit(ip)) {
+        return ack?.({ ok: false, error: 'รีเฟรชเร็วเกินไป กรุณารอสักครู่' });
+      }
+      await refreshServerVoices({ forceRefresh: true });
+      io.emit('server:voices-list', lastServerVoices);
+      for (const tvId of tvSocketIds) {
+        io.to(tvId).emit('tv:refresh-voices');
+      }
+      return ack?.({ ok: true, serverVoices: lastServerVoices, tvVoices: lastTvVoices });
     });
 
     socket.on('tv:song-ended', (payload = {}) => {

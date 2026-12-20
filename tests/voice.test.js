@@ -3,13 +3,17 @@ import test from 'node:test';
 import {
   DEFAULT_VOICE_SETTINGS,
   SERVER_TTS_VOICE_URI,
+  buildVoiceMenuGroups,
   getAvailableThaiVoices,
   hasNaturalThaiVoice,
   isEspeakVariantVoice,
   isRoboticEspeakVoice,
   normalizeVoiceSettings,
   pickThaiVoice,
+  resetServerMacVoices,
+  resolveServerTtsTarget,
   sanitizeSpeechText,
+  setServerMacVoices,
   shouldUseServerTts,
   speakCountdownDigit,
   speakThai,
@@ -478,6 +482,192 @@ test('speakThai uses Audio for SERVER_TTS_VOICE_URI and falls back cleanly on er
     });
     assert.deepEqual(fallbackEvents, ['start', 'end']);
   } finally {
+    if (prevAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = prevAudio;
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+    if (prevUtter === undefined) delete globalThis.SpeechSynthesisUtterance;
+    else globalThis.SpeechSynthesisUtterance = prevUtter;
+  }
+});
+
+test('resolveServerTtsTarget prefers macOS Enhanced/Premium in Auto mode and stays cross-OS safe', () => {
+  const macAll = [
+    { voiceURI: 'macos:Kanya (Enhanced)', name: 'Kanya (Enhanced)', baseName: 'Kanya', quality: 'enhanced' },
+    { voiceURI: 'macos:Narisa (Enhanced)', name: 'Narisa (Enhanced)', baseName: 'Narisa', quality: 'enhanced' },
+    { voiceURI: 'macos:Kanya', name: 'Kanya', baseName: 'Kanya', quality: 'compact' },
+  ];
+  const macCompactOnly = [
+    { voiceURI: 'macos:Kanya', name: 'Kanya', baseName: 'Kanya', quality: 'compact' },
+  ];
+  const browserKanya = [
+    { voiceURI: 'com.apple.voice.compact.th-TH.Kanya', name: 'Kanya', lang: 'th-TH', localService: true },
+  ];
+  const linuxEspeak = [
+    { voiceURI: 'espeak-ng:th', name: 'Thai', lang: 'th-TH', localService: true },
+  ];
+
+  // Auto mode upgrades to macOS Enhanced when available
+  assert.deepEqual(resolveServerTtsTarget('', browserKanya, macAll), {
+    mode: 'macos',
+    voiceURI: 'macos:Kanya (Enhanced)',
+  });
+  assert.equal(shouldUseServerTts('', browserKanya, macAll), true);
+
+  // Auto mode stays on browser Web Speech API when macOS only has Compact
+  assert.equal(resolveServerTtsTarget('', browserKanya, macCompactOnly), null);
+  assert.equal(shouldUseServerTts('', browserKanya, macCompactOnly), false);
+
+  // Auto mode still picks Google TTS on Linux Firefox eSpeak when serverVoices is empty
+  assert.deepEqual(resolveServerTtsTarget('', linuxEspeak, []), {
+    mode: 'google',
+    voiceURI: SERVER_TTS_VOICE_URI,
+  });
+
+  // Explicit macOS voice works on macOS
+  assert.deepEqual(resolveServerTtsTarget('macos:Narisa (Enhanced)', browserKanya, macAll), {
+    mode: 'macos',
+    voiceURI: 'macos:Narisa (Enhanced)',
+  });
+
+  // Cross-OS portability: state.json copied from Mac to Windows/Linux (serverVoices=[])
+  assert.equal(resolveServerTtsTarget('macos:Narisa (Enhanced)', browserKanya, []), null);
+  assert.deepEqual(resolveServerTtsTarget('macos:Narisa (Enhanced)', linuxEspeak, []), {
+    mode: 'google',
+    voiceURI: SERVER_TTS_VOICE_URI,
+  });
+});
+
+test('getAvailableThaiVoices disambiguates Enhanced/Premium labels and buildVoiceMenuGroups hides duplicate compact', () => {
+  const browserVoices = [
+    { voiceURI: 'com.apple.voice.compact.th-TH.Kanya', name: 'Kanya', lang: 'th-TH', localService: true },
+    { voiceURI: 'com.apple.voice.enhanced.th-TH.Kanya', name: 'Kanya', lang: 'th-TH', localService: true },
+    { voiceURI: 'com.apple.voice.premium.th-TH.Narisa', name: 'Narisa', lang: 'th-TH', localService: true },
+  ];
+  const list = getAvailableThaiVoices(browserVoices);
+  assert.deepEqual(
+    list.map((v) => v.name).sort(),
+    ['Kanya', 'Kanya (Enhanced)', 'Narisa (Premium)']
+  );
+
+  const serverVoices = [
+    { voiceURI: 'macos:Kanya (Enhanced)', name: 'Kanya (Enhanced)', baseName: 'Kanya', quality: 'enhanced' },
+    { voiceURI: 'macos:Narisa (Enhanced)', name: 'Narisa (Enhanced)', baseName: 'Narisa', quality: 'enhanced' },
+    { voiceURI: 'macos:Kanya', name: 'Kanya', baseName: 'Kanya', quality: 'compact' },
+  ];
+  const groupedWithBrowser = buildVoiceMenuGroups({ tvVoices: list, serverVoices });
+  assert.deepEqual(
+    groupedWithBrowser.macVoices.map((v) => v.name),
+    ['Kanya (Enhanced)', 'Narisa (Enhanced)']
+  );
+
+  const groupedNoBrowser = buildVoiceMenuGroups({ tvVoices: [], serverVoices });
+  assert.equal(groupedNoBrowser.macVoices.length, 3);
+});
+
+test('speakThai and speakCountdownDigit route macOS Enhanced voice via /api/tts?voice=macos:... and fall back cleanly', async () => {
+  const prevAudio = globalThis.Audio;
+  const prevWindow = globalThis.window;
+  const prevUtter = globalThis.SpeechSynthesisUtterance;
+  const requestedUrls = [];
+
+  setServerMacVoices([
+    {
+      voiceURI: 'macos:Narisa (Enhanced)',
+      name: 'Narisa (Enhanced)',
+      baseName: 'Narisa',
+      quality: 'enhanced',
+    },
+  ]);
+
+  globalThis.Audio = class FakeAudio {
+    constructor(src) {
+      this.src = src;
+      requestedUrls.push(src);
+    }
+    play() {
+      queueMicrotask(() => {
+        this.onplaying?.();
+        this.onended?.();
+      });
+      return Promise.resolve();
+    }
+    pause() {}
+    removeAttribute() {}
+  };
+
+  try {
+    await new Promise((resolve) => {
+      speakThai('สวัสดีค่ะ', {
+        chime: null,
+        voiceURI: 'macos:Narisa (Enhanced)',
+        onEnd: resolve,
+      });
+    });
+    assert.equal(
+      requestedUrls[0],
+      `/api/tts?voice=${encodeURIComponent('macos:Narisa (Enhanced)')}&text=${encodeURIComponent('สวัสดีค่ะ')}`
+    );
+
+    await new Promise((resolve) => {
+      speakCountdownDigit(3, {
+        chimeEnabled: false,
+        voiceURI: '',
+        onEnd: resolve,
+      });
+    });
+    assert.equal(
+      requestedUrls[1],
+      `/api/tts?voice=${encodeURIComponent('macos:Narisa (Enhanced)')}&text=3`
+    );
+
+    // Fallback to Web Speech API when Audio fails on countdown digit
+    globalThis.Audio = class FailingAudio {
+      constructor(src) {
+        this.src = src;
+      }
+      play() {
+        queueMicrotask(() => this.onerror?.(new Event('error')));
+        return Promise.resolve();
+      }
+      pause() {}
+      removeAttribute() {}
+    };
+    let spokeFallback = false;
+    globalThis.SpeechSynthesisUtterance = class FakeUtter {
+      constructor(t) {
+        this.text = t;
+      }
+    };
+    globalThis.window = {
+      speechSynthesis: {
+        speaking: false,
+        pending: false,
+        paused: false,
+        getVoices: () => [
+          { voiceURI: 'com.apple.voice.compact.th-TH.Kanya', name: 'Kanya', lang: 'th-TH', localService: true },
+        ],
+        cancel() {},
+        resume() {},
+        speak(u) {
+          spokeFallback = true;
+          queueMicrotask(() => {
+            u.onstart?.();
+            u.onend?.();
+          });
+        },
+      },
+    };
+    await new Promise((resolve) => {
+      speakCountdownDigit(2, {
+        chimeEnabled: false,
+        voiceURI: 'macos:Narisa (Enhanced)',
+        onEnd: resolve,
+      });
+    });
+    assert.equal(spokeFallback, true);
+  } finally {
+    resetServerMacVoices();
     if (prevAudio === undefined) delete globalThis.Audio;
     else globalThis.Audio = prevAudio;
     if (prevWindow === undefined) delete globalThis.window;

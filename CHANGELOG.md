@@ -2,6 +2,15 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.4.2] - 2026-12-20
+
+### Added
+- **macOS Native Voice Bridge (`server/tts.js`, `server/index.js`, `siriVoice.js`):** Added a zero-dependency, cross-platform-safe macOS `/usr/bin/say` bridge (`GET /api/tts/voices`, `GET /api/tts?voice=macos:...`, and `server:voices-list`) so downloaded macOS Enhanced/Premium Thai voices (e.g. `Kanya (Enhanced)`, `Narisa (Enhanced)`) work reliably across all browsers including Safari/WebKit, with strict allowlist validation, stdin text passing, AAC `.m4a` RAM caching, and zero-subprocess no-op on Windows/Linux.
+- **Auto-Enhanced Priority, Grouped Voice Selector & Refresh Button (`SettingsPanel.jsx`, `useKaraokeSocket.js`, `TvPage.jsx`, `RemotePage.jsx`):** Auto mode automatically prefers installed macOS Enhanced/Premium Thai voices (with instant cross-OS fallback to native Web Speech API), groups voice options cleanly into macOS/Browser/Online sections while hiding duplicate Compact entries, and adds a Host-authorized **"รีเฟรชเสียง"** (`tts:refresh-voices` / `tv:refresh-voices`) refresh control.
+
+### Fixed
+- **Browser Voice Label Disambiguation & Linux eSpeak Flag Relay (`server/index.js`, `siriVoice.js`):** Preserved `isRobotic` when relaying `tv:voices` → `tv:voices-list` (fixing Linux Firefox eSpeak labels/warnings on Mobile Host) and disambiguated browser `.enhanced.`/`.premium.` voice labels when voice names collide.
+
 ## [2.4.1] - 2026-12-20
 
 ### Added
