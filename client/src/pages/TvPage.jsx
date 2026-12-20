@@ -51,6 +51,7 @@ import { playPartySfx } from '../utils/partySfx.js';
 import {
   normalizeVoiceSettings,
   playChime,
+  refreshAvailableThaiVoices,
   speakCountdownDigit,
   speakThai,
   subscribeVoicesChanged,
@@ -126,6 +127,9 @@ export function TvPage() {
     emitTvCaptionTracks,
     emitTvVoices,
     tvVoices,
+    serverVoices,
+    refreshVoices,
+    voiceRefreshSeq,
     testVoiceEvent,
     triggerTestVoice,
     clearTestVoiceEvent,
@@ -304,6 +308,11 @@ export function TvPage() {
       emitTvVoices(voices);
     });
   }, [connected, emitTvVoices]);
+
+  useEffect(() => {
+    if (!connected || voiceRefreshSeq <= 0) return;
+    emitTvVoices(refreshAvailableThaiVoices());
+  }, [connected, voiceRefreshSeq, emitTvVoices]);
 
   // Handle Host Test Voice triggered from Settings (speaks on TV with current settings)
   useEffect(() => {
@@ -1662,6 +1671,8 @@ export function TvPage() {
                 verifyPin={verifyPin}
                 triggerTestCountdown={triggerTestCountdown}
                 tvVoices={tvVoices}
+                serverVoices={serverVoices}
+                refreshVoices={refreshVoices}
                 triggerTestVoice={triggerTestVoice}
               />
             )}

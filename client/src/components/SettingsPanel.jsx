@@ -6,6 +6,7 @@ import {
   Copy,
   Flame,
   Palette,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -20,7 +21,10 @@ import { playPartySfx } from '../utils/partySfx.js';
 import {
   DEFAULT_VOICE_SETTINGS,
   SERVER_TTS_VOICE_URI,
+  buildVoiceMenuGroups,
   normalizeVoiceSettings,
+  pickBestMacOsEnhancedVoice,
+  refreshAvailableThaiVoices,
   speakThai,
 } from '../utils/siriVoice.js';
 
@@ -38,6 +42,8 @@ export function SettingsPanel({
   verifyPin,
   triggerTestCountdown,
   tvVoices = [],
+  serverVoices = [],
+  refreshVoices,
   triggerTestVoice,
 }) {
   const [roomTitle, setRoomTitle] = useState(state?.settings?.roomTitle || '');
@@ -45,6 +51,7 @@ export function SettingsPanel({
   const [newPin, setNewPin] = useState('');
   const [copied, setCopied] = useState(false);
   const [uploadingLobbyBg, setUploadingLobbyBg] = useState(false);
+  const [refreshingVoices, setRefreshingVoices] = useState(false);
 
   useEffect(() => {
     if (typeof state?.settings?.roomTitle === 'string') {
@@ -205,6 +212,44 @@ export function SettingsPanel({
   const lobbyFireworks = state?.settings?.lobbyFireworks !== false;
   const freeplayShowSongPopup = state?.settings?.freeplayShowSongPopup !== false;
 
+  const { macVoices, browserVoices } = buildVoiceMenuGroups({ tvVoices, serverVoices });
+  const autoMacVoice = pickBestMacOsEnhancedVoice(serverVoices);
+  const naturalBrowserVoices = browserVoices.filter((v) => !v.isRobotic);
+  const totalNaturalVoices = macVoices.length + naturalBrowserVoices.length;
+  const allKnownVoiceURIs = new Set([
+    SERVER_TTS_VOICE_URI,
+    ...macVoices.map((v) => v.voiceURI),
+    ...browserVoices.map((v) => v.voiceURI),
+  ]);
+
+  const handleRefreshVoices = async () => {
+    if (refreshingVoices) return;
+    setRefreshingVoices(true);
+    try {
+      const localBrowserVoices = refreshAvailableThaiVoices();
+      if (refreshVoices) {
+        const res = await refreshVoices();
+        if (res?.ok) {
+          const nextGroups = buildVoiceMenuGroups({
+            tvVoices: Array.isArray(res.tvVoices) && res.tvVoices.length > 0 ? res.tvVoices : tvVoices,
+            serverVoices: Array.isArray(res.serverVoices) ? res.serverVoices : serverVoices,
+          });
+          const count = nextGroups.macVoices.length + nextGroups.browserVoices.length;
+          showToast?.(`อัปเดตรายชื่อเสียงแล้ว (พบ ${count} เสียง)`);
+        } else {
+          showToast?.(res?.error || 'รีเฟรชรายชื่อเสียงไม่สำเร็จ');
+        }
+      } else {
+        const count = macVoices.length + localBrowserVoices.length;
+        showToast?.(`อัปเดตรายชื่อเสียงแล้ว (พบ ${count} เสียง)`);
+      }
+    } catch {
+      showToast?.('รีเฟรชรายชื่อเสียงไม่สำเร็จ');
+    } finally {
+      setRefreshingVoices(false);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {/* 1. Theme & Lobby Backdrop */}
@@ -353,9 +398,21 @@ export function SettingsPanel({
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-mist)' }}>
-                เลือกเสียงบนจอ TV
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <label style={{ fontSize: '0.78rem', color: 'var(--text-mist)' }}>
+                  เลือกเสียงบนจอ TV
+                </label>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: 28, padding: '2px 9px', fontSize: '0.74rem' }}
+                  disabled={refreshingVoices}
+                  onClick={handleRefreshVoices}
+                >
+                  <RefreshCw size={12} />
+                  {refreshingVoices ? 'กำลังรีเฟรช...' : 'รีเฟรชเสียง'}
+                </button>
+              </div>
               <select
                 className="field-input"
                 value={voiceDraft.voiceURI}
@@ -366,34 +423,61 @@ export function SettingsPanel({
                 }}
                 style={{ minHeight: 40 }}
               >
-                <option value="">อัตโนมัติ (แนะนำ • เลือกเสียงไทยที่ดีที่สุด)</option>
-                <option value={SERVER_TTS_VOICE_URI}>
-                  เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์ (แนะนำสำหรับ Linux / Firefox)
+                <option value="">
+                  {autoMacVoice
+                    ? `อัตโนมัติ (แนะนำ • ใช้ ${autoMacVoice.name})`
+                    : 'อัตโนมัติ (แนะนำ • เลือกเสียงไทยที่ดีที่สุด)'}
                 </option>
-                {tvVoices.map((v) => (
-                  <option key={v.voiceURI} value={v.voiceURI}>
-                    {v.name} ({v.isRobotic ? 'เสียงสังเคราะห์ eSpeak' : v.localService ? 'ในเครื่อง' : 'ออนไลน์'})
+                {macVoices.length > 0 && (
+                  <optgroup label="เสียงระบบ macOS (ความละเอียดสูง / ในเครื่อง)">
+                    {macVoices.map((v) => (
+                      <option key={v.voiceURI} value={v.voiceURI}>
+                        {v.name} (
+                        {v.quality === 'premium'
+                          ? 'Premium • macOS'
+                          : v.quality === 'enhanced'
+                            ? 'Enhanced • macOS'
+                            : v.quality === 'siri'
+                              ? 'Siri • macOS'
+                              : 'macOS'}
+                        )
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {browserVoices.length > 0 && (
+                  <optgroup label="เสียงในเบราว์เซอร์จอ TV">
+                    {browserVoices.map((v) => (
+                      <option key={v.voiceURI} value={v.voiceURI}>
+                        {v.name} ({v.isRobotic ? 'เสียงสังเคราะห์ eSpeak' : v.localService ? 'ในเครื่อง' : 'ออนไลน์'})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="เสียงออนไลน์สำรอง">
+                  <option value={SERVER_TTS_VOICE_URI}>
+                    เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์ (แนะนำสำหรับ Linux / Firefox)
                   </option>
-                ))}
-                {voiceDraft.voiceURI &&
-                  voiceDraft.voiceURI !== SERVER_TTS_VOICE_URI &&
-                  !tvVoices.some((v) => v.voiceURI === voiceDraft.voiceURI) && (
-                    <option value={voiceDraft.voiceURI}>
-                      {voiceDraft.voiceURI} (ค่าที่บันทึกไว้)
-                    </option>
-                  )}
+                </optgroup>
+                {voiceDraft.voiceURI && !allKnownVoiceURIs.has(voiceDraft.voiceURI) && (
+                  <option value={voiceDraft.voiceURI}>
+                    {voiceDraft.voiceURI} (ค่าที่บันทึกไว้)
+                  </option>
+                )}
               </select>
-              {tvVoices.length === 0 && (
+              {browserVoices.length === 0 && macVoices.length === 0 && (
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-mist)' }}>
                   เปิดหน้าจอ /tv ค้างไว้เพื่อดึงรายชื่อเสียงจริงของเครื่องทีวี (หากเครื่องไม่มีเสียงไทย โหมดอัตโนมัติจะใช้เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์)
                 </div>
               )}
-              {tvVoices.length > 0 && tvVoices.every((v) => v.isRobotic) && (
-                <div style={{ fontSize: '0.74rem', color: 'var(--champagne-bright)' }}>
-                  💡 เบราว์เซอร์จอ TV นี้มีเฉพาะเสียงสังเคราะห์ eSpeak — โหมด "อัตโนมัติ" จะใช้เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์ให้อัตโนมัติเพื่อให้ฟังชัดเป็นธรรมชาติ
-                </div>
-              )}
-              {tvVoices.length === 1 && !tvVoices[0]?.isRobotic && (
+              {macVoices.length === 0 &&
+                browserVoices.length > 0 &&
+                browserVoices.every((v) => v.isRobotic) && (
+                  <div style={{ fontSize: '0.74rem', color: 'var(--champagne-bright)' }}>
+                    💡 เบราว์เซอร์จอ TV นี้มีเฉพาะเสียงสังเคราะห์ eSpeak — โหมด "อัตโนมัติ" จะใช้เสียงไทยออนไลน์ผ่านเซิร์ฟเวอร์ให้อัตโนมัติเพื่อให้ฟังชัดเป็นธรรมชาติ
+                  </div>
+                )}
+              {totalNaturalVoices === 1 && (
                 <div style={{ fontSize: '0.74rem', color: 'var(--text-mist)' }}>
                   💡 เครื่องทีวีมีเสียงไทย 1 เสียง — โหลดเสียงเพิ่มได้ฟรีใน System Settings (Mac) / ตั้งค่าเสียง (Windows) หรือเปิด /tv ด้วย Edge/Chrome
                 </div>
@@ -457,7 +541,7 @@ export function SettingsPanel({
             />
 
             <div style={{ fontSize: '0.73rem', color: 'var(--text-mist)' }}>
-              หมายเหตุ: เสียงออนไลน์บางตัวอาจไม่เปลี่ยนโทนเสียง (Pitch)
+              หมายเหตุ: เสียงระบบ macOS และเสียงออนไลน์บางตัวอาจไม่เปลี่ยนโทนเสียง (Pitch)
             </div>
 
             <SettingToggleRow

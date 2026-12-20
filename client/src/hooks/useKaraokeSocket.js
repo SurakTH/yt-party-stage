@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import { setServerMacVoices } from '../utils/siriVoice.js';
 
 function getOrCreateClientId() {
   const key = 'karaoke_client_id';
@@ -28,6 +29,8 @@ export function useKaraokeSocket({ isTv = false } = {}) {
   const [seekCommand, setSeekCommand] = useState(null);
   const [captionTracks, setCaptionTracks] = useState({ videoId: '', tracks: [] });
   const [tvVoices, setTvVoices] = useState([]);
+  const [serverVoices, setServerVoices] = useState([]);
+  const [voiceRefreshSeq, setVoiceRefreshSeq] = useState(0);
   const [testVoiceEvent, setTestVoiceEvent] = useState(null);
   const [announceEvent, setAnnounceEvent] = useState(null);
   const [reactionEvent, setReactionEvent] = useState(null);
@@ -135,6 +138,19 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     socket.on('tv:voices-list', (list) => {
       if (Array.isArray(list)) {
         setTvVoices(list);
+      }
+    });
+
+    socket.on('server:voices-list', (list) => {
+      if (Array.isArray(list)) {
+        setServerMacVoices(list);
+        setServerVoices(list);
+      }
+    });
+
+    socket.on('tv:refresh-voices', () => {
+      if (isTv) {
+        setVoiceRefreshSeq((n) => n + 1);
       }
     });
 
@@ -410,6 +426,11 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     socketRef.current?.emit('tv:voices', { voices });
   }, []);
 
+  const refreshVoices = useCallback(
+    () => emitAck('tts:refresh-voices', { pin: hostPin }),
+    [emitAck, hostPin]
+  );
+
   const triggerTestVoice = useCallback(
     (message = '') => emitAck('tv:test-voice', { message, pin: hostPin }),
     [emitAck, hostPin]
@@ -552,6 +573,9 @@ export function useKaraokeSocket({ isTv = false } = {}) {
     emitTvCaptionTracks,
     emitTvVoices,
     tvVoices,
+    serverVoices,
+    refreshVoices,
+    voiceRefreshSeq,
     testVoiceEvent,
     triggerTestVoice,
     clearTestVoiceEvent,

@@ -1,13 +1,65 @@
 import { ensureAudioReady } from './audioEngine.js';
 
 let cachedVoices = [];
+let cachedServerMacVoices = [];
+let serverVoicesLoaded = false;
 let activeUtterance = null;
 let activeSpeechCancel = null;
 
 const THAI_COMBINING_RE = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/;
 const PREFERRED_VOICE_RE = /(kanya|narisa|premwadee|niwat)/i;
+const MAC_ENHANCED_QUALITY_RANK = {
+  premium: 0,
+  enhanced: 1,
+  siri: 2,
+};
 
 export const SERVER_TTS_VOICE_URI = 'server:thai-online';
+export const MACOS_TTS_VOICE_PREFIX = 'macos:';
+
+export function isMacOsVoiceURI(uri) {
+  return typeof uri === 'string' && uri.trim().startsWith(MACOS_TTS_VOICE_PREFIX);
+}
+
+export function setServerMacVoices(voices) {
+  cachedServerMacVoices = Array.isArray(voices) ? voices.filter(Boolean) : [];
+  serverVoicesLoaded = true;
+}
+
+export function resetServerMacVoices() {
+  cachedServerMacVoices = [];
+  serverVoicesLoaded = false;
+}
+
+export function getServerMacVoices() {
+  return cachedServerMacVoices;
+}
+
+function stripVoiceQualitySuffix(name) {
+  return String(name || '')
+    .replace(/\s*\((?:enhanced|premium|compact)\)\s*$/i, '')
+    .trim();
+}
+
+export function pickBestMacOsEnhancedVoice(serverVoices = null) {
+  const list = Array.isArray(serverVoices) ? serverVoices : cachedServerMacVoices;
+  const enhanced = list.filter(
+    (v) =>
+      v &&
+      isMacOsVoiceURI(v.voiceURI) &&
+      Object.prototype.hasOwnProperty.call(MAC_ENHANCED_QUALITY_RANK, v.quality)
+  );
+  if (enhanced.length === 0) return null;
+  return [...enhanced].sort((a, b) => {
+    const qa = MAC_ENHANCED_QUALITY_RANK[a.quality] ?? 9;
+    const qb = MAC_ENHANCED_QUALITY_RANK[b.quality] ?? 9;
+    if (qa !== qb) return qa - qb;
+    const pa = PREFERRED_VOICE_RE.test(a.name || '') ? 0 : 1;
+    const pb = PREFERRED_VOICE_RE.test(b.name || '') ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  })[0];
+}
 
 /**
  * Identifies eSpeak-NG voice variants such as "Thai+Adam", "Thai+anikaRobot", "Thai+Demonic".
@@ -135,8 +187,15 @@ export function getAvailableThaiVoices(sourceVoices = null) {
   const list = [];
   for (const v of thaiVoices) {
     const voiceURI = String(v.voiceURI || v.name || '').trim();
-    const name = String(v.name || v.voiceURI || '').trim();
+    let name = String(v.name || v.voiceURI || '').trim();
     if (!voiceURI || seen.has(voiceURI)) continue;
+    if (!/\((?:enhanced|premium)\)/i.test(name)) {
+      if (/\.enhanced\./i.test(voiceURI)) {
+        name = `${name} (Enhanced)`;
+      } else if (/\.premium\./i.test(voiceURI)) {
+        name = `${name} (Premium)`;
+      }
+    }
     seen.add(voiceURI);
     list.push({
       voiceURI,
@@ -164,19 +223,96 @@ export function hasNaturalThaiVoice(sourceVoices = null) {
 }
 
 /**
- * Decides whether speech should use the server-side /api/tts endpoint.
- * - Explicit SERVER_TTS_VOICE_URI => always true
- * - Explicit OS voiceURI => always false
- * - Auto mode ('') => false while voices are not yet loaded (protects macOS/Windows startup),
- *   and true only when voices loaded with zero natural Thai voices (e.g. Linux Firefox eSpeak-NG).
+ * Decides which server-side `/api/tts` target should handle speech, if any.
+ * - Explicit SERVER_TTS_VOICE_URI => Google Translate TTS (`mode: 'google'`)
+ * - Explicit macOS voiceURI => macOS native `/usr/bin/say` bridge (`mode: 'macos'`)
+ *   when running on a Mac that exposes that voice (cross-OS safe fallback otherwise)
+ * - Explicit browser OS voiceURI => `null` (use browser Web Speech API)
+ * - Auto mode ('') =>
+ *   1. Prefer downloaded macOS Enhanced/Premium/Siri voice via `/api/tts?voice=macos:...`
+ *   2. Else if browser voices loaded with zero natural Thai voices => Google TTS
+ *   3. Else => `null` (native Web Speech API)
  */
-export function shouldUseServerTts(preferredVoiceURI = '', sourceVoices = null) {
+export function resolveServerTtsTarget(
+  preferredVoiceURI = '',
+  sourceVoices = null,
+  serverVoices = null
+) {
   const pref = typeof preferredVoiceURI === 'string' ? preferredVoiceURI.trim() : '';
-  if (pref === SERVER_TTS_VOICE_URI) return true;
-  if (pref !== '') return false;
+  const srvVoices = Array.isArray(serverVoices) ? serverVoices : cachedServerMacVoices;
+  const hasServerList = Array.isArray(serverVoices) || serverVoicesLoaded;
+
+  if (pref === SERVER_TTS_VOICE_URI) {
+    return { mode: 'google', voiceURI: SERVER_TTS_VOICE_URI };
+  }
+  if (isMacOsVoiceURI(pref)) {
+    if (!hasServerList || srvVoices.some((v) => v && v.voiceURI === pref)) {
+      return { mode: 'macos', voiceURI: pref };
+    }
+    // Cross-OS state.json copied from Mac to Windows/Linux or uninstalled voice: fall through to Auto.
+  } else if (pref !== '') {
+    return null;
+  }
+
+  const bestMac = pickBestMacOsEnhancedVoice(srvVoices);
+  if (bestMac) {
+    return { mode: 'macos', voiceURI: bestMac.voiceURI };
+  }
+
   const raw = getRawVoices(sourceVoices);
-  if (raw.length === 0) return false;
-  return !hasNaturalThaiVoice(raw);
+  if (raw.length === 0) return null;
+  if (!hasNaturalThaiVoice(raw)) {
+    return { mode: 'google', voiceURI: SERVER_TTS_VOICE_URI };
+  }
+  return null;
+}
+
+/**
+ * Decides whether speech should use the server-side `/api/tts` endpoint.
+ */
+export function shouldUseServerTts(
+  preferredVoiceURI = '',
+  sourceVoices = null,
+  serverVoices = null
+) {
+  return Boolean(resolveServerTtsTarget(preferredVoiceURI, sourceVoices, serverVoices));
+}
+
+export function refreshAvailableThaiVoices() {
+  try {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      const fresh = window.speechSynthesis.getVoices() || [];
+      if (fresh.length > 0) cachedVoices = fresh;
+    }
+  } catch {
+    // ignore
+  }
+  return getAvailableThaiVoices();
+}
+
+/**
+ * Groups discovered macOS server voices and TV browser voices for SettingsPanel,
+ * hiding redundant macOS compact voices when the browser already exposes a matching voice.
+ */
+export function buildVoiceMenuGroups({ tvVoices = [], serverVoices = [] } = {}) {
+  const browserVoices = Array.isArray(tvVoices) ? tvVoices : [];
+  const naturalBrowserBaseNames = new Set(
+    browserVoices
+      .filter((v) => v && !v.isRobotic)
+      .map((v) => stripVoiceQualitySuffix(v.name).toLowerCase())
+      .filter(Boolean)
+  );
+
+  const macVoices = (Array.isArray(serverVoices) ? serverVoices : []).filter((v) => {
+    if (!v || !isMacOsVoiceURI(v.voiceURI)) return false;
+    if (Object.prototype.hasOwnProperty.call(MAC_ENHANCED_QUALITY_RANK, v.quality)) {
+      return true;
+    }
+    const baseLower = stripVoiceQualitySuffix(v.baseName || v.name).toLowerCase();
+    return !baseLower || !naturalBrowserBaseNames.has(baseLower);
+  });
+
+  return { macVoices, browserVoices };
 }
 
 export function subscribeVoicesChanged(callback) {
@@ -309,6 +445,7 @@ export function splitSpeechChunks(raw, maxLen = 85) {
 function speakChunksViaServerTts(
   chunks,
   {
+    voiceURI = SERVER_TTS_VOICE_URI,
     rate = DEFAULT_VOICE_SETTINGS.rate,
     volume = DEFAULT_VOICE_SETTINGS.volume,
     maxWaitMs = 20000,
@@ -394,7 +531,9 @@ function speakChunksViaServerTts(
       return;
     }
 
-    const url = `/api/tts?lang=th&text=${encodeURIComponent(chunks[index])}`;
+    const url = isMacOsVoiceURI(voiceURI)
+      ? `/api/tts?voice=${encodeURIComponent(voiceURI)}&text=${encodeURIComponent(chunks[index])}`
+      : `/api/tts?lang=th&text=${encodeURIComponent(chunks[index])}`;
     let audio;
     try {
       audio = new globalThis.Audio(url);
@@ -494,12 +633,10 @@ export function speakThai(
 
   if (chime && chimeEnabled !== false) playChime(chime);
 
-  if (
-    !_skipServerTts &&
-    shouldUseServerTts(voiceURI) &&
-    typeof globalThis.Audio === 'function'
-  ) {
+  const serverTarget = !_skipServerTts ? resolveServerTtsTarget(voiceURI) : null;
+  if (serverTarget && typeof globalThis.Audio === 'function') {
     return speakChunksViaServerTts(chunks, {
+      voiceURI: serverTarget.voiceURI,
       rate: safeRate,
       volume: safeVolume,
       maxWaitMs,
@@ -759,6 +896,7 @@ export function speakCountdownDigit(
     pitch = DEFAULT_VOICE_SETTINGS.pitch,
     volume = DEFAULT_VOICE_SETTINGS.volume,
     chimeEnabled = true,
+    _skipServerTts = false,
   } = {}
 ) {
   if (activeSpeechCancel) {
@@ -772,17 +910,28 @@ export function speakCountdownDigit(
   const safePitch = clampNumber(pitch, 0.6, 1.4, 1.05, 2);
   const safeVolume = clampNumber(volume, 0.1, 1.0, 1.0, 2);
 
-  if (shouldUseServerTts(voiceURI) && typeof globalThis.Audio === 'function') {
+  const serverTarget = !_skipServerTts ? resolveServerTtsTarget(voiceURI) : null;
+  if (serverTarget && typeof globalThis.Audio === 'function') {
     return speakChunksViaServerTts([String(num)], {
+      voiceURI: serverTarget.voiceURI,
       rate: safeRate,
       volume: safeVolume,
-      maxWaitMs: 1800,
+      maxWaitMs: 2200,
       onStart,
       onEnd,
       onCancel,
-      onFallback: () => {
-        onEnd?.();
-      },
+      onFallback: () =>
+        speakCountdownDigit(num, {
+          onStart,
+          onEnd,
+          onCancel,
+          voiceURI: '',
+          rate,
+          pitch,
+          volume,
+          chimeEnabled: false,
+          _skipServerTts: true,
+        }),
     });
   }
 
