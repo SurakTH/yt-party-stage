@@ -1,11 +1,8 @@
 name: Build Check (3 OS Dry-Run)
 
-# Manual only on main — temporarily triggered on feat/linux-controller for dry-run verification.
+# Manual only — keeps normal ci.yml fast and never publishes a GitHub Release.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - 'feat/linux-controller'
 
 permissions:
   contents: read

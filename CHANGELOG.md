@@ -2,6 +2,18 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.4.0] - 2026-12-20
+
+### Added
+- **Standalone Linux Desktop Controller App (`linux/`):** Self-contained C# / Avalonia UI (`11.2.5`, `.NET 8`, `linux-x64`) `party-karaoke` controller with embedded `Noto Sans Thai` (SIL OFL) + `Inter` fonts, bundled standalone Node.js `v24.24.0` (SHA-256 verified), `systemd-inhibit` sleep inhibitor, Chromium Kiosk + `xdg-open` launcher, Avalonia `TrayIcon`, XDG config (`0600`) & data persistence, `.deb` + portable `.tar.gz` + `SHA256SUMS-linux.txt` packaging, 20 xUnit + Headless Skia visual tests, and `build-linux` CI/Release integration.
+- **Docker Support (`Dockerfile`, `.dockerignore`, `docker-compose.yml`):** Multi-stage `node:24-alpine` container image running as non-root `node` user with `/data` volume persistence and `/api/controller/status` `HEALTHCHECK`.
+- **MIT License & Third-Party Notices (`LICENSE`, `THIRD_PARTY_NOTICES.md`):** Licensed under MIT (`Copyright (c) 2026 SurakTH`) with `"license": "MIT"` declared in `package.json` and `client/package.json`. Bundled `LICENSE`, `THIRD_PARTY_NOTICES.md`, `OFL-NotoSansThai.txt` (Linux), and `NODE-LICENSE` into macOS, Windows, and Linux release packages.
+- **Manual 3-OS & Docker Dry-Run Build Workflow (`.github/workflows/build-check.yml`):** Added `workflow_dispatch` workflow to verify macOS `.app`, Windows `.exe`, Linux `.deb`/`.tar.gz`, and Docker image builds (including bundled license checks) without slowing normal CI or publishing a release.
+
+### Changed
+- **GitHub Actions Modernization (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/build-check.yml`):** Upgraded macOS runners from `macos-15` to `macos-26` and migrated core actions (`checkout@v6`, `setup-node@v6`, `setup-dotnet@v6`, `upload-artifact@v6`, `download-artifact@v7`) to native Node 24.
+- **Documentation (`README.md`, `linux/README.md`, `docs/user-guide.md`, `AGENTS.md`, `CONTRIBUTING.md`):** Documented Trusted Network usage, Desktop GUI vs Headless Linux Server / Docker, Browser Session / YouTube Premium behavior, `linux/` boundaries, and license hygiene rules.
+
 ## [2.3.2] - 2026-12-17
 
 ### Changed
