@@ -203,7 +203,8 @@ export function PlaybackSeekControls({
         <form onSubmit={handleJumpSubmit} style={{ display: 'flex', gap: 8 }}>
           <input
             className="field-input"
-            style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+            style={{ minHeight: 42 }}
+            enterKeyHint="go"
             placeholder="ข้ามไปนาที เช่น 15 หรือ 1:30"
             value={jumpText}
             onChange={(e) => setJumpText(e.target.value)}
