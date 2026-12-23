@@ -2,6 +2,16 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.4.3] - 2026-12-23
+
+### Added
+- **Sticky Mobile Search Dock & Clear Control (`SongSearchBox.jsx`, `theme.css`):** Upgraded the mobile search field to `type="search"` with `enterKeyHint="search"`, a frosted-glass sticky search dock while scrolling song results (disabled in `/tv` compact drawer), an integrated thumb-friendly clear (`×`) button, and automatic virtual keyboard dismissal on submit.
+- **Guarded VisualViewport Keyboard-Fit & Modal Scroll Lock (`bodyScrollLock.js`, `RemotePage.jsx`, `SchedulePanel.jsx`, `theme.css`):** Added reference-counted body scroll locking (`body.modal-open`) and guarded `window.visualViewport` tracking (active only when a mobile virtual keyboard is open and not pinch-zoomed) so mobile modal sheets stay cleanly above the keyboard without affecting desktop or `/tv`.
+
+### Fixed
+- **Mobile Input Focus Auto-Zoom & Double-Tap Zoom (`theme.css`, `SongSearchBox.jsx`, `CheerSheet.jsx`, `PlaybackSeekControls.jsx`, `SpinWheelPanel.jsx`):** Enforced `--text-input: 1rem` (`16px`) across all text-entry and select controls (removing sub-16px inline overrides), applied `touch-action: manipulation` while preserving intentional 2-finger pinch-zoom, removed default mobile tap-highlight flashes, added `:active` tactile press feedback, and scoped `:hover` styles to `@media (hover: hover) and (pointer: fine)`.
+- **Activity Editor Horizontal Drift & Announce Modal Keyboard Overlap (`SchedulePanel.jsx`, `AnnounceModal.jsx`, `theme.css`):** Fixed iOS `<input type="time">` and modal grid horizontal overflow (`minmax(0, 1fr)`, `min-width: 0`, `overflow-x: hidden`), compacted `AnnounceModal` with top-placed textarea (`Enter` sends, `Shift+Enter` newline) and single-row swipeable quick chips on mobile (wrapping cleanly on desktop), and added `env(safe-area-inset-bottom)` padding on bottom sheets.
+
 ## [2.4.2] - 2026-12-20
 
 ### Added

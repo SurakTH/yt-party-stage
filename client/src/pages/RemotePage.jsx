@@ -37,6 +37,7 @@ import { SpinWheelPanel } from '../components/SpinWheelPanel.jsx';
 import { useKaraokeSocket } from '../hooks/useKaraokeSocket.js';
 import { isSlotPassedInPartyDay } from '../utils/partyTime.js';
 import { computePartyWrapped } from '../utils/partyStats.js';
+import { useBodyScrollLock } from '../utils/bodyScrollLock.js';
 
 function formatTimer(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined) return '';
@@ -114,6 +115,10 @@ export function RemotePage({ defaultTab = 'search' }) {
   const [draftVolume, setDraftVolume] = useState(null);
   const volumeThrottleRef = useRef(0);
   const volumeCommitTimerRef = useRef(null);
+
+  useBodyScrollLock(
+    showWelcomeName || showCheer || showAnnounce || Boolean(duplicateConfirm)
+  );
 
   useEffect(() => {
     return () => {
@@ -311,6 +316,7 @@ export function RemotePage({ defaultTab = 'search' }) {
             </p>
             <input
               className="field-input"
+              enterKeyHint="done"
               placeholder="ใส่ชื่อเล่นของคุณ..."
               value={draftWelcomeName}
               onChange={(e) => setDraftWelcomeName(e.target.value)}
@@ -443,6 +449,7 @@ export function RemotePage({ defaultTab = 'search' }) {
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 className="field-input"
+                enterKeyHint="done"
                 placeholder="ใส่ชื่อเล่น..."
                 value={singerName}
                 onChange={(e) => setSingerName(e.target.value)}
@@ -466,6 +473,7 @@ export function RemotePage({ defaultTab = 'search' }) {
               <input
                 type="password"
                 inputMode="numeric"
+                enterKeyHint="go"
                 className="field-input"
                 placeholder="กรอกรหัส PIN (ค่าเริ่มต้น 1234)"
                 value={pinInput}

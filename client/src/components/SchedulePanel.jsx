@@ -17,6 +17,7 @@ import {
   isSlotPassedInPartyDay,
   sortSlotsByPartyTime,
 } from '../utils/partyTime.js';
+import { useBodyScrollLock } from '../utils/bodyScrollLock.js';
 
 function isValidYouTubeInput(raw) {
   const trimmed = typeof raw === 'string' ? raw.trim() : '';
@@ -76,6 +77,8 @@ export function SchedulePanel({
   const [urlPreview, setUrlPreview] = useState(null);
   const [validatingUrl, setValidatingUrl] = useState(false);
   const [uploadingBg, setUploadingBg] = useState(false);
+
+  useBodyScrollLock(Boolean(editingSlot || deletingSlot));
 
   const isEnabled = Boolean(state?.scheduleRuntime?.enabled);
   const activeSlot = scheduleState?.activeSlot || null;
@@ -315,8 +318,8 @@ export function SchedulePanel({
 
             <div className="schedule-modal-body">
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
-            <div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginBottom: 12 }}>
+            <div style={{ minWidth: 0 }}>
               <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
                 เวลาเริ่ม
               </label>
@@ -330,7 +333,7 @@ export function SchedulePanel({
                 }
               />
             </div>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <label style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 4 }}>
                 เวลาจบ
               </label>
@@ -382,6 +385,7 @@ export function SchedulePanel({
             <input
               required
               className="field-input"
+              enterKeyHint="done"
               placeholder="เช่น เคาน์ดาวน์ดูพลุ 2027"
               value={editingSlot.title}
               onChange={(e) =>
@@ -396,6 +400,7 @@ export function SchedulePanel({
             </label>
             <input
               className="field-input"
+              enterKeyHint="done"
               placeholder="เช่น เตรียมแก้วให้พร้อม สวัสดีปีใหม่ทุกคน!"
               value={editingSlot.siriMessage || ''}
               onChange={(e) =>
@@ -409,11 +414,11 @@ export function SchedulePanel({
             <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-mist)', marginBottom: 6 }}>
               กิจกรรมนี้ให้จอทีวีแสดงอะไร?
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
               <button
                 type="button"
                 className={editingSlot.mode === 'karaoke' ? 'btn-primary' : 'btn-secondary'}
-                style={{ padding: '10px 8px', flexDirection: 'column', gap: 4, fontSize: 'var(--text-sm)' }}
+                style={{ minWidth: 0, padding: '10px 6px', flexDirection: 'column', gap: 4, fontSize: 'var(--text-sm)', textAlign: 'center' }}
                 onClick={() => setEditingSlot({ ...editingSlot, mode: 'karaoke' })}
               >
                 <Music2 size={18} />
@@ -422,7 +427,7 @@ export function SchedulePanel({
               <button
                 type="button"
                 className={editingSlot.mode === 'youtube_live' ? 'btn-primary' : 'btn-secondary'}
-                style={{ padding: '10px 8px', flexDirection: 'column', gap: 4, fontSize: 'var(--text-sm)' }}
+                style={{ minWidth: 0, padding: '10px 6px', flexDirection: 'column', gap: 4, fontSize: 'var(--text-sm)', textAlign: 'center' }}
                 onClick={() => setEditingSlot({ ...editingSlot, mode: 'youtube_live' })}
               >
                 <Radio size={18} />
@@ -431,7 +436,7 @@ export function SchedulePanel({
               <button
                 type="button"
                 className={editingSlot.mode === 'custom_screen' ? 'btn-primary' : 'btn-secondary'}
-                style={{ padding: '10px 8px', flexDirection: 'column', gap: 4, fontSize: 'var(--text-sm)' }}
+                style={{ minWidth: 0, padding: '10px 6px', flexDirection: 'column', gap: 4, fontSize: 'var(--text-sm)', textAlign: 'center' }}
                 onClick={() => setEditingSlot({ ...editingSlot, mode: 'custom_screen' })}
               >
                 <Clock size={18} />
@@ -490,6 +495,8 @@ export function SchedulePanel({
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   className="field-input"
+                  enterKeyHint="done"
+                  style={{ minWidth: 0, flex: 1 }}
                   placeholder="https://www.youtube.com/watch?v=..."
                   value={editingSlot.youtubeUrl}
                   onChange={(e) => {
@@ -573,12 +580,16 @@ export function SchedulePanel({
           <details style={{ marginBottom: 14, color: 'var(--text-mist)', fontSize: 'var(--text-sm)' }}>
             <summary style={{ cursor: 'pointer', marginBottom: 8 }}>ตัวเลือกเพิ่มเติม</summary>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 6 }}>
-              <div className="segmented">
+              <div
+                className="segmented"
+                style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}
+              >
                 <button
                   type="button"
                   className={`segmented-btn ${
                     editingSlot.transitionMode === 'hard_cut' ? 'active-gold' : ''
                   }`}
+                  style={{ minWidth: 0, padding: '8px 6px' }}
                   onClick={() =>
                     setEditingSlot({ ...editingSlot, transitionMode: 'hard_cut' })
                   }
@@ -590,6 +601,7 @@ export function SchedulePanel({
                   className={`segmented-btn ${
                     editingSlot.transitionMode === 'finish_song' ? 'active-gold' : ''
                   }`}
+                  style={{ minWidth: 0, padding: '8px 6px' }}
                   onClick={() =>
                     setEditingSlot({ ...editingSlot, transitionMode: 'finish_song' })
                   }

@@ -191,7 +191,8 @@ export function CheerSheet({
               <div style={{ display: 'flex', gap: 8 }}>
                 <input
                   className="field-input"
-                  style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+                  style={{ minHeight: 42 }}
+                  enterKeyHint="done"
                   placeholder="แคปชันสั้น ๆ (เว้นว่างได้)"
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Link2, ListPlus, MessageSquareText, Plus, Search, Shuffle } from 'lucide-react';
+import { ExternalLink, Link2, ListPlus, MessageSquareText, Plus, Search, Shuffle, X } from 'lucide-react';
 
 function looksLikeYouTubeUrl(val) {
   const s = val.trim();
@@ -50,6 +50,7 @@ export function SongSearchBox({
   const onAddBatchRef = useRef(onAddBatch);
   onAddBatchRef.current = onAddBatch;
   const canAddBatch = Boolean(onAddBatch);
+  const searchInputRef = useRef(null);
   const lastResolvedQueryRef = useRef('');
   const lastSearchKeyRef = useRef('');
   const addedTimersRef = useRef(new Set());
@@ -197,15 +198,32 @@ export function SongSearchBox({
     }
   };
 
+  const clearQuery = () => {
+    setQuery('');
+    setErrorMsg('');
+    setShowYoutubeFallbackLink(false);
+    setResolvedVideo(null);
+    setResolvedPlaylist(null);
+    setPendingPlaylistUrl('');
+    lastResolvedQueryRef.current = '';
+    lastSearchKeyRef.current = '';
+    searchInputRef.current?.focus();
+  };
+
   const runSearch = async (e, overrideKaraoke) => {
     e?.preventDefault();
     const q = query.trim();
-    if (!q || looksLikeYouTubeUrl(q)) return;
+    if (!q || looksLikeYouTubeUrl(q)) {
+      if (q && looksLikeYouTubeUrl(q)) searchInputRef.current?.blur();
+      return;
+    }
     if (q.length < 2) {
       setErrorMsg('กรุณาพิมพ์อย่างน้อย 2 ตัวอักษร');
       setShowYoutubeFallbackLink(false);
       return;
     }
+
+    searchInputRef.current?.blur();
 
     const useKaraoke =
       typeof overrideKaraoke === 'boolean' ? overrideKaraoke : karaokeOnly;
@@ -259,19 +277,40 @@ export function SongSearchBox({
         </div>
       )}
 
-      <form onSubmit={runSearch} style={{ display: 'flex', gap: 8 }}>
-        <input
-          className="field-input"
-          placeholder={placeholder}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="ค้นหาเพลงหรือวางลิงก์ YouTube"
-        />
-        <button type="submit" className="btn-primary" style={{ flexShrink: 0 }} disabled={searching}>
-          <Search size={18} />
-          {compact ? '' : 'ค้นหา'}
-        </button>
-      </form>
+      <div className={compact ? undefined : 'song-search-dock'}>
+        <form onSubmit={runSearch} style={{ display: 'flex', gap: 8 }}>
+          <div className="search-input-wrap">
+            <input
+              ref={searchInputRef}
+              type="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              className={`field-input ${query ? 'has-clear' : ''}`}
+              placeholder={placeholder}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="ค้นหาเพลงหรือวางลิงก์ YouTube"
+            />
+            {query && (
+              <button
+                type="button"
+                className="search-clear-btn"
+                onClick={clearQuery}
+                aria-label="ล้างคำค้นหา"
+              >
+                <X size={18} />
+              </button>
+            )}
+          </div>
+          <button type="submit" className="btn-primary" style={{ flexShrink: 0 }} disabled={searching}>
+            <Search size={18} />
+            {compact ? '' : 'ค้นหา'}
+          </button>
+        </form>
+      </div>
 
       <div
         style={{
@@ -325,7 +364,8 @@ export function SongSearchBox({
       {(showSiriInput || siriMessage.trim()) && (
         <input
           className="field-input"
-          style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+          style={{ minHeight: 42 }}
+          enterKeyHint="done"
           placeholder="ฝากข้อความให้สิริพูดตอนขึ้นเพลง (เว้นว่างได้)"
           value={siriMessage}
           onChange={(e) => setSiriMessage(e.target.value)}

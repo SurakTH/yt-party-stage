@@ -129,7 +129,8 @@ export function SpinWheelPanel({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <input
         className="field-input"
-        style={{ minHeight: 40, fontSize: 'var(--text-sm)' }}
+        style={{ minHeight: 42 }}
+        enterKeyHint="done"
         placeholder="หัวข้อวงล้อ เช่น ใครร้องเพลงต่อไป?"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
@@ -192,7 +193,8 @@ export function SpinWheelPanel({
       <div style={{ display: 'flex', gap: 8 }}>
         <input
           className="field-input"
-          style={{ minHeight: 38, fontSize: 'var(--text-sm)' }}
+          style={{ minHeight: 42 }}
+          enterKeyHint="done"
           placeholder="+ เพิ่มชื่อหรือตัวเลือก..."
           value={newItem}
           onChange={(e) => setNewItem(e.target.value)}
