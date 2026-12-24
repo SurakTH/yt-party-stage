@@ -2,6 +2,17 @@
 
 All notable changes to `yt-party-stage` (`Party Karaoke & Auto-Schedule TV`) will be documented in this file.
 
+## [2.5.0] - 2026-12-24
+
+### Added
+- **Native Linux ARM64 Controller Packages (`linux/scripts/build-linux.sh`, `.github/workflows/`):** Added full `linux-arm64` support producing both `Party-Karaoke-<ver>-linux-arm64.deb` (`Architecture: arm64`) and portable `Party-Karaoke-<ver>-linux-arm64.tar.gz` with bundled standalone Node.js 24 LTS (`linux-arm64`), embedded `Noto Sans Thai` fonts, 64KB-aligned Skia/HarfBuzz natives (verified on Apple Silicon M1 Asahi Linux 16KB page kernels & compatible with Raspberry Pi 4/5), host architecture auto-detection, and cross-build support (`npm run build:linux:arm64`).
+- **Native Windows ARM64 Controller Package — Preview (`windows/scripts/build-windows.ps1`, `windows/scripts/installer.iss`):** Added `win-arm64` support (`Party-Karaoke-<ver>-windows-arm64.zip` and optional ARM64 Inno Setup script) with host architecture auto-detection, SHA-256 verified standalone Node.js `win-arm64` fallback for cross-builds (`npm run build:win:arm64`), and native CI verification on `windows-11-arm`.
+- **Native ARM64 GitHub Actions Runners & Engine Smoke Tests (`.github/workflows/ci.yml`, `build-check.yml`, `release.yml`):** Expanded Windows and Linux CI/build/release matrices to native `ubuntu-24.04-arm` and `windows-11-arm` runners, adding bundled Node.js architecture assertions and live `/api/controller/status` engine healthcheck smoke tests before publishing releases.
+
+### Changed
+- **Unified OS-Explicit Release Artifact Naming (`macos/`, `windows/`, `linux/`, `.github/workflows/release.yml`):** Standardized all desktop release packages to `Party-Karaoke-<ver>-<os>-<arch>.<ext>` (`-macos-arm64.dmg`, `-windows-x64.zip`, `-windows-arm64.zip`, `-linux-x64.deb`, `-linux-arm64.deb`, `-linux-x64.tar.gz`, `-linux-arm64.tar.gz`) so GitHub Releases groups assets cleanly by OS (`linux`, `macos`, `windows`), with merged per-OS checksums (`SHA256SUMS-linux.txt`, `SHA256SUMS-macos.txt`, `SHA256SUMS-windows.txt`).
+- **Zero-Breakage Homebrew Cask URL Auto-Migration (`scripts/update-homebrew-cask.mjs`):** Enhanced the release cask updater to parse the `.dmg` filename from `SHA256SUMS-macos.txt` and update `url` alongside `version` and `sha256` atomically on release.
+
 ## [2.4.3] - 2026-12-23
 
 ### Added
