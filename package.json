@@ -1,6 +1,6 @@
 {
   "name": "party-karaoke",
-  "version": "2.4.3",
+  "version": "2.5.0",
   "description": "Local-first Party Karaoke, MV Queue & Auto-Schedule TV Display Web App (Tailscale ready)",
   "license": "MIT",
   "type": "module",
@@ -24,9 +24,15 @@
     "build:win": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1",
     "build:win:app": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -SkipZip",
     "build:win:engine": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -EngineOnly",
+    "build:win:x64": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -Arch x64",
+    "build:win:arm64": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -Arch arm64",
+    "build:win:arm64:app": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -Arch arm64 -SkipZip",
     "build:linux": "bash linux/scripts/build-linux.sh",
     "build:linux:app": "SKIP_PACKAGES=1 bash linux/scripts/build-linux.sh",
-    "build:linux:engine": "ENGINE_ONLY=1 bash linux/scripts/build-linux.sh"
+    "build:linux:engine": "ENGINE_ONLY=1 bash linux/scripts/build-linux.sh",
+    "build:linux:x64": "TARGET_ARCH=x64 bash linux/scripts/build-linux.sh",
+    "build:linux:arm64": "TARGET_ARCH=arm64 bash linux/scripts/build-linux.sh",
+    "build:linux:arm64:app": "TARGET_ARCH=arm64 SKIP_PACKAGES=1 bash linux/scripts/build-linux.sh"
   },
   "dependencies": {
     "express": "^5.1.0",

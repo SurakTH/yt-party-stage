@@ -27,7 +27,7 @@
 npm run test:mac
 # หรือ: swift test --package-path macos
 
-# สร้างครบชุด: client/dist + Party Karaoke.app + Party-Karaoke-<version>-arm64.dmg + SHA256SUMS.txt
+# สร้างครบชุด: client/dist + Party Karaoke.app + Party-Karaoke-<version>-macos-arm64.dmg + SHA256SUMS.txt
 npm run build:mac
 
 # สร้างเฉพาะ .app (ข้ามการแพ็ก .dmg เพื่อเทสไว)

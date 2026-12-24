@@ -107,7 +107,7 @@
 ### สำหรับผู้ใช้งานทั่วไป (ดับเบิลคลิกเปิดได้เลย)
 
 #### 🍎 macOS App (`Party Karaoke.app` — แนะนำ, ไม่ต้องลง Node.js)
-1. ดาวน์โหลดไฟล์ `Party-Karaoke-*-arm64.dmg` จากหน้า **GitHub Releases** (หรือสร้างเองด้วย `npm run build:mac`) แล้วลาก **Party Karaoke.app** ลงใน `Applications`
+1. ดาวน์โหลดไฟล์ `Party-Karaoke-*-macos-arm64.dmg` จากหน้า **GitHub Releases** (หรือสร้างเองด้วย `npm run build:mac`) แล้วลาก **Party Karaoke.app** ลงใน `Applications`
    - *หรือติดตั้ง/อัปเกรดผ่าน Homebrew (Apple Silicon):*
      ```bash
      brew tap SurakTH/yt-party-stage https://github.com/SurakTH/yt-party-stage
@@ -118,13 +118,15 @@
 3. หน้าจอทีวี `/tv` จะเปิดใน Browser หลักให้อัตโนมัติ พร้อมแสดง QR Code, ปุ่มเปิด/ปิดใน Menu Bar, และระบบกัน Mac หลับระหว่างปาร์ตี้ *(ดูรายละเอียดเพิ่มเติมใน [macos/README.md](macos/README.md))*
 
 #### 🪟 Windows App (`Party Karaoke.exe` — แนะนำ, ไม่ต้องลง Node.js)
-1. ดาวน์โหลดไฟล์ `Party-Karaoke-*-win-x64.zip` จากหน้า **GitHub Releases** (หรือสร้างเองด้วย `npm run build:win`) แล้วแตกไฟล์ไปยังโฟลเดอร์ที่ต้องการ
+1. ดาวน์โหลดไฟล์จากหน้า **GitHub Releases** ตามสถาปัตยกรรมเครื่องแล้วแตกไฟล์ไปยังโฟลเดอร์ที่ต้องการ:
+   - **Windows 10/11 (x64):** `Party-Karaoke-*-windows-x64.zip`
+   - **Windows 11 (ARM64 — Preview / CI-verified, เช่น Snapdragon X):** `Party-Karaoke-*-windows-arm64.zip` *(หรือสร้างเองด้วย `npm run build:win` / `npm run build:win:arm64`)*
 2. ดับเบิลคลิกเปิด **`Party Karaoke.exe`** แล้วกดปุ่ม **เริ่มเซิร์ฟเวอร์** (หาก Windows SmartScreen แจ้งเตือนครั้งแรก กด *More info → Run anyway*)
 3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับทั้งโหมดปกติและเต็มจอ Kiosk) พร้อม System Tray, กัน Windows หลับ, และตัวช่วยเปิด Windows Firewall *(ดูรายละเอียดเพิ่มเติมใน [windows/README.md](windows/README.md))*
 
-#### 🐧 Linux App (`party-karaoke` — Ubuntu/Debian & Distro อื่นๆ, ไม่ต้องลง Node.js)
-1. **Ubuntu / Debian / Mint / Pop!_OS:** ดาวน์โหลด `party-karaoke_*_amd64.deb` จากหน้า **GitHub Releases** แล้วติดตั้งด้วย `sudo apt install ./party-karaoke_*_amd64.deb`
-2. **Distro อื่นๆ (x64):** ดาวน์โหลด `Party-Karaoke-*-linux-x64.tar.gz` แล้วแตกไฟล์รัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)
+#### 🐧 Linux App (`party-karaoke` — x64 & ARM64, ไม่ต้องลง Node.js)
+1. **Ubuntu / Debian / Mint / Pop!_OS / Raspberry Pi OS (`.deb`):** ดาวน์โหลด `Party-Karaoke-*-linux-x64.deb` (หรือ `-linux-arm64.deb` สำหรับ Raspberry Pi / ARM64) จากหน้า **GitHub Releases** แล้วติดตั้งด้วย `sudo apt install ./Party-Karaoke-*-linux-<arch>.deb`
+2. **Distro อื่นๆ (Fedora, Asahi Linux, Arch, ฯลฯ — Portable `.tar.gz`):** ดาวน์โหลด `Party-Karaoke-*-linux-x64.tar.gz` หรือ `Party-Karaoke-*-linux-arm64.tar.gz` แล้วแตกไฟล์รัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)
 3. หน้าจอทีวี `/tv` จะเปิดอัตโนมัติ (รองรับ Kiosk), กันเครื่องหลับด้วย `systemd-inhibit`, และ System Tray *(ดูรายละเอียดเพิ่มเติมใน [linux/README.md](linux/README.md))*
 
 > [!NOTE]
@@ -162,10 +164,12 @@ npm run test:mac       # รัน Swift Unit Tests ฝั่ง macOS (12 tests
 npm run build          # Build หน้าเว็บ Production (client/dist)
 npm run build:mac      # สร้าง Party Karaoke.app + DMG (เฉพาะ macOS Apple Silicon)
 npm run build:mac:engine # อัปเดตเฉพาะ Engine ข้างใน .app เดิมอย่างรวดเร็ว
-npm run build:win      # สร้าง Party Karaoke.exe + Portable ZIP (เฉพาะ Windows x64)
+npm run build:win      # สร้าง Party Karaoke.exe + Portable ZIP (ตรวจจับ x64/arm64 ตามเครื่องอัตโนมัติ)
+npm run build:win:arm64 # สร้าง Windows ARM64 (Preview) รองรับทั้ง native และ cross-build จากเครื่อง x64
 npm run build:win:engine # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอป Windows เดิมอย่างรวดเร็ว
 npm run test:linux     # รัน C# Avalonia Unit & Headless Visual Tests ฝั่ง Linux
-npm run build:linux    # สร้าง party-karaoke + .deb + .tar.gz (เฉพาะ Linux x64)
+npm run build:linux    # สร้าง party-karaoke + .deb + .tar.gz (ตรวจจับ x64/arm64 ตามเครื่องอัตโนมัติ)
+npm run build:linux:arm64 # สร้าง Linux ARM64 (.deb + .tar.gz) รองรับทั้ง native และ cross-build จากเครื่อง x64
 npm run build:linux:engine # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอป Linux เดิมอย่างรวดเร็ว
 ```
 

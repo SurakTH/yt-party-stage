@@ -1,6 +1,9 @@
 # Party Karaoke — Windows 11 Controller App (`windows/`)
 
-แอป Windows แบบ Native WPF (.NET 8 Self-Contained) ที่ทำหน้าที่เป็น **ตัวควบคุม (Controller + System Tray)** และพก Node.js runtime (`win-x64`) + Engine ของ `yt-party-stage` มาครบจบในโฟลเดอร์เดียว (เครื่องปลายทางไม่ต้องลง Node.js หรือ .NET เพิ่ม)
+แอป Windows แบบ Native WPF (.NET 8 Self-Contained, `win-x64` และ `win-arm64` Preview) ที่ทำหน้าที่เป็น **ตัวควบคุม (Controller + System Tray)** และพก Node.js 24 LTS runtime + Engine ของ `yt-party-stage` มาครบจบในโฟลเดอร์เดียว (เครื่องปลายทางไม่ต้องลง Node.js หรือ .NET เพิ่ม)
+
+> [!NOTE]
+> **Windows ARM64 (`Party-Karaoke-<version>-windows-arm64.zip` — Preview / CI-verified):** ผ่านการ build, unit test และ engine smoke test บน `windows-11-arm` ของ GitHub Actions โดยตรง หากใช้งานบนเครื่อง ARM64 แล้วพบปัญหาเฉพาะทางสามารถสลับไปใช้รุ่น `windows-x64` ผ่าน Prism emulation ได้เช่นกัน
 
 ---
 
@@ -19,17 +22,22 @@
 # รัน Unit Tests ฝั่ง C# (.NET 8)
 dotnet test windows\PartyKaraokeController.sln -c Release
 
-# สร้างครบชุด: client/dist + Self-Contained Party Karaoke.exe + node.exe + .zip + SHA256SUMS-windows.txt
+# สร้างครบชุดตามสถาปัตยกรรมเครื่องปัจจุบันอัตโนมัติ (x64 หรือ arm64) + .zip + SHA256SUMS
 npm run build:win
+
+# ระบุสถาปัตยกรรมเอง / Cross-build จากเครื่อง x64 ไปเป็น arm64 (ดาวน์โหลด Node.js win-arm64 พร้อมตรวจ SHA-256 อัตโนมัติ)
+npm run build:win:x64
+npm run build:win:arm64
 
 # สร้างเฉพาะโฟลเดอร์แอป (ข้ามการบีบอัด .zip เพื่อเทสไว)
 npm run build:win:app
+npm run build:win:arm64:app
 
 # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอปเดิม (แก้เว็บ/Server แล้วเทสในไม่กี่วินาที)
 npm run build:win:engine
 ```
 
-ผลลัพธ์จะถูกสร้างไว้ใน `dist-windows/` (ถูก ignore ใน `.gitignore` แล้ว) หากต้องการสร้างตัวติดตั้ง `.exe` ด้วย Inno Setup 6 สามารถรัน `powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -BuildInstaller`
+ผลลัพธ์จะถูกสร้างไว้ใน `dist-windows/` (`Party-Karaoke-<version>-windows-<arch>.zip`, ถูก ignore ใน `.gitignore` แล้ว) หากต้องการสร้างตัวติดตั้ง `.exe` ด้วย Inno Setup 6 สามารถรัน `powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -Arch x64 -BuildInstaller` (หรือ `-Arch arm64`)
 
 ---
 

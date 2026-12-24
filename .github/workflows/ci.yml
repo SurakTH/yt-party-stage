@@ -39,8 +39,16 @@ jobs:
         run: npm run build
 
   windows-controller-tests:
-    name: Windows Controller Unit Tests (.NET 8)
-    runs-on: windows-latest
+    name: Windows Controller Unit Tests (${{ matrix.arch }}, .NET 8)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -64,8 +72,16 @@ jobs:
         run: swift test --package-path macos
 
   linux-controller-tests:
-    name: Linux Controller Unit & Visual Tests (.NET 8 / Avalonia)
-    runs-on: ubuntu-latest
+    name: Linux Controller Unit & Visual Tests (${{ matrix.arch }}, .NET 8 / Avalonia)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
