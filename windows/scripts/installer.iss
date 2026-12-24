@@ -2,6 +2,9 @@
 #ifndef MyAppVersion
   #define MyAppVersion "2.1.0"
 #endif
+#ifndef MyAppArch
+  #define MyAppArch "x64"
+#endif
 
 [Setup]
 AppId={{8D6B4F3E-4F2B-4E91-B5C3-7A9C1D4E2026}
@@ -12,7 +15,14 @@ DefaultDirName={localappdata}\Programs\Party Karaoke
 DefaultGroupName=Party Karaoke
 PrivilegesRequired=lowest
 OutputDir=..\..\dist-windows
-OutputBaseFilename=Party-Karaoke-{#MyAppVersion}-win-x64-setup
+OutputBaseFilename=Party-Karaoke-{#MyAppVersion}-windows-{#MyAppArch}-setup
+#if MyAppArch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 SetupIconFile=..\src\PartyKaraokeController\Resources\app.ico
 Compression=lzma2/normal
 SolidCompression=yes

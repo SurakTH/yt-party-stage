@@ -14,6 +14,7 @@ function parseArgs(argv) {
     version: '',
     sha256: '',
     checksumFile: '',
+    dmgName: '',
     caskPath: path.join(ROOT_DIR, 'Casks', 'party-karaoke.rb'),
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -24,6 +25,8 @@ function parseArgs(argv) {
       opts.sha256 = argv[++i].trim().toLowerCase();
     } else if (arg === '--checksum-file' && argv[i + 1]) {
       opts.checksumFile = path.resolve(process.cwd(), argv[++i]);
+    } else if (arg === '--dmg-name' && argv[i + 1]) {
+      opts.dmgName = path.basename(argv[++i].trim());
     } else if (arg === '--cask' && argv[i + 1]) {
       opts.caskPath = path.resolve(process.cwd(), argv[++i]);
     }
@@ -39,7 +42,9 @@ if (!SEMVER_RE.test(opts.version)) {
 }
 
 let sha256 = opts.sha256;
-if (!sha256 && opts.checksumFile) {
+let dmgName = opts.dmgName;
+
+if (opts.checksumFile) {
   if (!fs.existsSync(opts.checksumFile)) {
     console.error(`Checksum file not found: ${opts.checksumFile}`);
     process.exit(1);
@@ -48,9 +53,19 @@ if (!sha256 && opts.checksumFile) {
   const dmgLine =
     lines.find((l) => /\.dmg\b/i.test(l)) ||
     lines.find((l) => /^[0-9a-f]{64}\b/i.test(l.trim()));
-  const match = dmgLine ? dmgLine.trim().match(/^([0-9a-f]{64})\b/i) : null;
+  const match = dmgLine ? dmgLine.trim().match(/^([0-9a-f]{64})\s+\*?(.+)$/i) : null;
   if (match) {
-    sha256 = match[1].toLowerCase();
+    if (!sha256) {
+      sha256 = match[1].toLowerCase();
+    }
+    if (!dmgName && /\.dmg$/i.test(match[2].trim())) {
+      dmgName = path.basename(match[2].trim());
+    }
+  } else {
+    const hashOnly = dmgLine ? dmgLine.trim().match(/^([0-9a-f]{64})\b/i) : null;
+    if (!sha256 && hashOnly) {
+      sha256 = hashOnly[1].toLowerCase();
+    }
   }
 }
 
@@ -67,15 +82,29 @@ if (!fs.existsSync(opts.caskPath)) {
 const original = fs.readFileSync(opts.caskPath, 'utf8');
 const versionRe = /^(\s*version\s+)"[^"]+"/m;
 const shaRe = /^(\s*sha256\s+)"[^"]+"/m;
+const urlRe = /^(\s*url\s+"https:\/\/github\.com\/SurakTH\/yt-party-stage\/releases\/download\/v#\{version\}\/)([^"]+)(")/m;
 
 if (!versionRe.test(original) || !shaRe.test(original)) {
   console.error(`Could not locate version/sha256 fields in ${opts.caskPath}`);
   process.exit(1);
 }
 
-const updated = original
+let updated = original
   .replace(versionRe, `$1"${opts.version}"`)
   .replace(shaRe, `$1"${sha256}"`);
 
+if (dmgName) {
+  const dmgTemplate = dmgName.includes(opts.version)
+    ? dmgName.replace(opts.version, '#{version}')
+    : dmgName;
+  if (!urlRe.test(updated)) {
+    console.error(`Could not locate release download url field in ${opts.caskPath}`);
+    process.exit(1);
+  }
+  updated = updated.replace(urlRe, `$1${dmgTemplate}$3`);
+}
+
 fs.writeFileSync(opts.caskPath, updated, 'utf8');
-console.log(`Updated ${path.relative(ROOT_DIR, opts.caskPath)} -> v${opts.version} (${sha256})`);
+console.log(
+  `Updated ${path.relative(ROOT_DIR, opts.caskPath)} -> v${opts.version} (${sha256}${dmgName ? `, ${dmgName}` : ''})`
+);

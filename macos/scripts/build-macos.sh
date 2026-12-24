@@ -237,7 +237,7 @@ BUNDLED_NODE_VER="$("$ENGINE_DIR/bin/node" -v)"
 echo "Verified standalone bundled Node.js: ${BUNDLED_NODE_VER}"
 
 if [ "$ENGINE_ONLY" != "1" ] && [ "$SKIP_DMG" != "1" ]; then
-  DMG_NAME="Party-Karaoke-${APP_VERSION}-arm64.dmg"
+  DMG_NAME="Party-Karaoke-${APP_VERSION}-macos-arm64.dmg"
   DMG_PATH="$DIST_DIR/$DMG_NAME"
   DMG_STAGE="$BUILD_TMP/dmg-stage"
   rm -rf "$DMG_STAGE" "$DMG_PATH"

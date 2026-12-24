@@ -1,6 +1,6 @@
 # Party Karaoke — Linux Controller App (`linux/`)
 
-แอป Linux แบบ **Avalonia UI (.NET 8 Self-Contained, `linux-x64`)** ที่ทำหน้าที่เป็นตัวควบคุม (Controller + System Tray) และพก **Node.js 24 LTS runtime** + Engine ของ `yt-party-stage` + **ฟอนต์ไทย `Noto Sans Thai` (SIL OFL)** มาครบจบในตัวเดียว (เครื่องปลายทางไม่ต้องลง Node.js, .NET หรือฟอนต์ไทยเพิ่ม)
+แอป Linux แบบ **Avalonia UI (.NET 8 Self-Contained, `linux-x64` และ `linux-arm64`)** ที่ทำหน้าที่เป็นตัวควบคุม (Controller + System Tray) และพก **Node.js 24 LTS runtime** + Engine ของ `yt-party-stage` + **ฟอนต์ไทย `Noto Sans Thai` (SIL OFL)** มาครบจบในตัวเดียว (เครื่องปลายทางไม่ต้องลง Node.js, .NET หรือฟอนต์ไทยเพิ่ม)
 
 ---
 
@@ -21,15 +21,23 @@
 
 ## 2. การติดตั้งสำหรับผู้ใช้ทั่วไป
 
-### Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)
+### Ubuntu / Debian / Linux Mint / Pop!_OS / Raspberry Pi OS (`.deb`)
 ```bash
-sudo apt install ./party-karaoke_<version>_amd64.deb
-```
-หลังติดตั้งสามารถเปิด **Party Karaoke** จากเมนูแอปหรือพิมพ์ `party-karaoke` ใน Terminal
+# สำหรับ PC/Laptop (x64):
+sudo apt install ./Party-Karaoke-<version>-linux-x64.deb
 
-### Distro อื่นๆ (Fedora, Arch, ฯลฯ — Portable `.tar.gz`)
+# สำหรับ Raspberry Pi / Ubuntu ARM64 (arm64):
+sudo apt install ./Party-Karaoke-<version>-linux-arm64.deb
+```
+หลังติดตั้งสามารถเปิด **Party Karaoke** จากเมนูแอปหรือพิมพ์ `party-karaoke` ใน Terminal *(ชื่อแพ็กเกจภายในคือ `party-karaoke` เช่นเดิม สามารถอัปเกรดทับเวอร์ชันเก่าได้ทันที)*
+
+### Distro อื่นๆ (Fedora, Asahi Linux, Arch, ฯลฯ — Portable `.tar.gz`)
 ```bash
+# เลือกไฟล์ตามสถาปัตยกรรม (linux-x64 หรือ linux-arm64):
 tar -xzf Party-Karaoke-<version>-linux-x64.tar.gz
+# หรือบน Apple Silicon (Asahi Linux) / ARM64:
+tar -xzf Party-Karaoke-<version>-linux-arm64.tar.gz
+
 cd party-karaoke
 ./party-karaoke
 ```
@@ -48,11 +56,17 @@ cd party-karaoke
 npm run test:linux
 # หรือ: dotnet test linux/PartyKaraokeController.sln -c Release
 
-# สร้างครบชุด: client/dist + party-karaoke + Node.js 24 LTS + .deb + .tar.gz + SHA256SUMS-linux.txt
+# สร้างครบชุดตามสถาปัตยกรรมของเครื่องปัจจุบันอัตโนมัติ (x64 หรือ arm64)
 npm run build:linux
+
+# ระบุสถาปัตยกรรมเอง / Cross-build จากเครื่อง x64 ไปเป็น arm64 (เช่น เตรียมไฟล์ให้ Raspberry Pi หรือ Asahi Linux)
+npm run build:linux:x64
+npm run build:linux:arm64
+# หรือ: TARGET_ARCH=arm64 bash linux/scripts/build-linux.sh
 
 # สร้างเฉพาะโฟลเดอร์แอป (ข้ามการแพ็ก .deb/.tar.gz เพื่อเทสไว)
 npm run build:linux:app
+npm run build:linux:arm64:app
 
 # อัปเดตเฉพาะ Engine ข้างในโฟลเดอร์แอปเดิม
 npm run build:linux:engine

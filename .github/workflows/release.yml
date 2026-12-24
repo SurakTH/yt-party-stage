@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build (e.g. v2.2.1)'
+        description: 'Release tag to build (e.g. v2.5.0)'
         required: false
         type: string
 
@@ -62,7 +62,7 @@ jobs:
         run: npm run build
 
   build-macos:
-    name: Build macOS DMG
+    name: Build macOS DMG (arm64)
     needs: verify-core
     runs-on: macos-26
     steps:
@@ -107,23 +107,32 @@ jobs:
           name: release-macos
           if-no-files-found: error
           path: |
-            dist-macos/Party-Karaoke-*.dmg
+            dist-macos/Party-Karaoke-*-macos-arm64.dmg
             dist-macos/SHA256SUMS-macos.txt
 
   build-windows:
-    name: Build Windows Portable ZIP
+    name: Build Windows Portable ZIP (${{ matrix.arch }})
     needs: verify-core
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js 24 (${{ matrix.arch }})
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+          architecture: ${{ matrix.arch }}
           cache: 'npm'
           cache-dependency-path: |
             package-lock.json
@@ -142,22 +151,66 @@ jobs:
       - name: Run C# controller unit tests
         run: dotnet test windows/PartyKaraokeController.sln -c Release
 
-      - name: Build Windows Controller & Portable ZIP
-        run: npm run build:win
+      - name: Build Windows Controller & Portable ZIP (${{ matrix.arch }})
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -Arch ${{ matrix.arch }}
 
-      - name: Upload Windows build artifact
+      - name: Smoke test bundled Windows ${{ matrix.arch }} engine
+        shell: pwsh
+        run: |
+          $appDir = "dist-windows/Party Karaoke"
+          $nodeExe = Join-Path $appDir "engine/bin/node.exe"
+          $entryJs = Join-Path $appDir "engine/server/index.js"
+          $nodeArch = (& $nodeExe -p "process.arch").Trim()
+          if ($nodeArch -ne "${{ matrix.arch }}") {
+            throw "Bundled node.exe arch mismatch: expected ${{ matrix.arch }}, got $nodeArch"
+          }
+          $tmpData = Join-Path $env:TEMP ("pk-win-rel-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $tmpData -Force | Out-Null
+          $env:PORT = "3457"
+          $env:KARAOKE_DATA_DIR = $tmpData
+          $env:DATA_FILE_PATH = Join-Path $tmpData "state.json"
+          $proc = Start-Process -FilePath $nodeExe -ArgumentList @($entryJs) -WorkingDirectory (Join-Path $appDir "engine") -PassThru -NoNewWindow
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 25; $i++) {
+              try {
+                $resp = Invoke-RestMethod -Uri "http://127.0.0.1:3457/api/controller/status" -TimeoutSec 2
+                if ($resp.ok -eq $true -and $resp.schemaVersion -eq 1) {
+                  $ok = $true
+                  break
+                }
+              } catch {}
+              Start-Sleep -Milliseconds 400
+            }
+            if (-not $ok) { throw "Bundled Windows ${{ matrix.arch }} engine failed healthcheck" }
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            Remove-Item -Path $tmpData -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload Windows build artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v6
         with:
-          name: release-windows
+          name: release-windows-${{ matrix.arch }}
           if-no-files-found: error
           path: |
-            dist-windows/Party-Karaoke-*.zip
-            dist-windows/SHA256SUMS-windows.txt
+            dist-windows/Party-Karaoke-*-windows-${{ matrix.arch }}.zip
+            dist-windows/SHA256SUMS-windows-${{ matrix.arch }}.txt
 
   build-linux:
-    name: Build Linux DEB & Portable TAR.GZ
+    name: Build Linux DEB & Portable TAR.GZ (${{ matrix.arch }})
     needs: verify-core
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            deb_arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            deb_arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -167,10 +220,11 @@ jobs:
       - name: Ensure fontconfig is available for Skia headless tests
         run: dpkg -s libfontconfig1 >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libfontconfig1)
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js 24 (${{ matrix.arch }})
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+          architecture: ${{ matrix.arch }}
           cache: 'npm'
           cache-dependency-path: |
             package-lock.json
@@ -189,18 +243,40 @@ jobs:
       - name: Run C# Avalonia controller tests
         run: dotnet test linux/PartyKaraokeController.sln -c Release
 
-      - name: Build Linux Controller (.deb + .tar.gz)
-        run: npm run build:linux
+      - name: Build Linux Controller (${{ matrix.arch }} .deb + .tar.gz)
+        run: TARGET_ARCH=${{ matrix.arch }} bash linux/scripts/build-linux.sh
 
-      - name: Upload Linux build artifact
+      - name: Smoke test bundled Linux ${{ matrix.arch }} engine
+        run: |
+          DEB_FILE="$(ls dist-linux/Party-Karaoke-*-linux-${{ matrix.arch }}.deb | head -n 1)"
+          test "$(dpkg-deb --field "$DEB_FILE" Architecture)" = "${{ matrix.deb_arch }}"
+          NODE_BIN="dist-linux/party-karaoke/engine/bin/node"
+          test "$("$NODE_BIN" -p "process.arch")" = "${{ matrix.arch }}"
+
+          TMP_DATA="$(mktemp -d)"
+          PORT=3457 KARAOKE_DATA_DIR="$TMP_DATA" DATA_FILE_PATH="$TMP_DATA/state.json" \
+            "$NODE_BIN" dist-linux/party-karaoke/engine/server/index.js >/tmp/pk-linux-rel.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; rm -rf "$TMP_DATA"' EXIT
+          for i in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:3457/api/controller/status | tee /tmp/linux-rel-status.json | grep -q '"ok":true'; then
+              grep -q '"schemaVersion":1' /tmp/linux-rel-status.json
+              exit 0
+            fi
+            sleep 0.4
+          done
+          cat /tmp/pk-linux-rel.log
+          exit 1
+
+      - name: Upload Linux build artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v6
         with:
-          name: release-linux
+          name: release-linux-${{ matrix.arch }}
           if-no-files-found: error
           path: |
-            dist-linux/party-karaoke_*_amd64.deb
-            dist-linux/Party-Karaoke-*-linux-x64.tar.gz
-            dist-linux/SHA256SUMS-linux.txt
+            dist-linux/Party-Karaoke-*-linux-${{ matrix.arch }}.deb
+            dist-linux/Party-Karaoke-*-linux-${{ matrix.arch }}.tar.gz
+            dist-linux/SHA256SUMS-linux-${{ matrix.arch }}.txt
 
   publish-release:
     name: Publish GitHub Release (All Assets)
@@ -219,13 +295,26 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Verify all release assets are present
+      - name: Merge per-arch checksums and verify all release assets
         run: |
-          ls -la release-assets
-          compgen -G "release-assets/Party-Karaoke-*-arm64.dmg" >/dev/null
-          compgen -G "release-assets/Party-Karaoke-*-win-x64.zip" >/dev/null
-          compgen -G "release-assets/party-karaoke_*_amd64.deb" >/dev/null
-          compgen -G "release-assets/Party-Karaoke-*-linux-x64.tar.gz" >/dev/null
+          cd release-assets
+          sort -k2,2 -u SHA256SUMS-windows-*.txt > SHA256SUMS-windows.txt
+          sort -k2,2 -u SHA256SUMS-linux-*.txt > SHA256SUMS-linux.txt
+          rm -f SHA256SUMS-windows-x64.txt SHA256SUMS-windows-arm64.txt \
+                SHA256SUMS-linux-x64.txt SHA256SUMS-linux-arm64.txt
+
+          ls -la
+          compgen -G "Party-Karaoke-*-macos-arm64.dmg" >/dev/null
+          compgen -G "Party-Karaoke-*-windows-x64.zip" >/dev/null
+          compgen -G "Party-Karaoke-*-windows-arm64.zip" >/dev/null
+          compgen -G "Party-Karaoke-*-linux-x64.deb" >/dev/null
+          compgen -G "Party-Karaoke-*-linux-arm64.deb" >/dev/null
+          compgen -G "Party-Karaoke-*-linux-x64.tar.gz" >/dev/null
+          compgen -G "Party-Karaoke-*-linux-arm64.tar.gz" >/dev/null
+
+          sha256sum -c SHA256SUMS-macos.txt
+          sha256sum -c SHA256SUMS-windows.txt
+          sha256sum -c SHA256SUMS-linux.txt
 
       - name: Extract release notes from CHANGELOG.md
         env:
@@ -245,17 +334,23 @@ jobs:
             const notes = [
               "",
               "---",
-              "### macOS Controller App (`Party Karaoke.app`)",
-              "- สำหรับ Apple Silicon (M1–M4): ดาวน์โหลด `Party-Karaoke-" + ver + "-arm64.dmg` แล้วลาก `Party Karaoke.app` ลงใน `Applications`",
+              "### 🍎 macOS Controller App (`Party Karaoke.app`)",
+              "- สำหรับ Apple Silicon (M1–M4): ดาวน์โหลด `Party-Karaoke-" + ver + "-macos-arm64.dmg` แล้วลาก `Party Karaoke.app` ลงใน `Applications`",
               "- หากเปิดครั้งแรกแล้ว macOS แจ้งเตือนความปลอดภัย ให้กด **System Settings → Privacy & Security → Open Anyway** เพียงครั้งเดียว",
               "",
-              "### Windows Controller App (`Party Karaoke.exe`)",
-              "- สำหรับ Windows 10/11 (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-win-x64.zip` แล้วแตกไฟล์เปิด `Party Karaoke.exe` ได้ทันที (ไม่ต้องลง Node.js หรือ .NET)",
+              "### 🪟 Windows Controller App (`Party Karaoke.exe`)",
+              "- สำหรับ Windows 10/11 (**x64**): ดาวน์โหลด `Party-Karaoke-" + ver + "-windows-x64.zip` แล้วแตกไฟล์เปิด `Party Karaoke.exe` ได้ทันที (ไม่ต้องลง Node.js หรือ .NET)",
+              "- สำหรับ Windows 11 (**ARM64 — Preview / CI-verified**, เช่น Snapdragon X): ดาวน์โหลด `Party-Karaoke-" + ver + "-windows-arm64.zip` (ผ่านการ build, unit test และ engine smoke test บน `windows-11-arm` ของ GitHub Actions; หากพบปัญหาเฉพาะทางสามารถใช้รุ่น `windows-x64` ผ่าน Prism ได้เช่นกัน)",
               "- หาก SmartScreen แจ้งเตือนครั้งแรก ให้กด **More info → Run anyway**",
               "",
-              "### Linux Controller App (`party-karaoke`)",
-              "- สำหรับ Ubuntu / Debian / Linux Mint (x64): ดาวน์โหลด `party-karaoke_" + ver + "_amd64.deb` แล้วติดตั้งด้วย `sudo apt install ./party-karaoke_" + ver + "_amd64.deb`",
-              "- สำหรับ Distro อื่นๆ (x64): ดาวน์โหลด `Party-Karaoke-" + ver + "-linux-x64.tar.gz` แล้วแตกไฟล์รัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)",
+              "### 🐧 Linux Controller App (`party-karaoke`)",
+              "- สำหรับ Ubuntu / Debian / Linux Mint / Raspberry Pi OS:",
+              "  - **x64 (PC/Laptop):** `Party-Karaoke-" + ver + "-linux-x64.deb` → ติดตั้งด้วย `sudo apt install ./Party-Karaoke-" + ver + "-linux-x64.deb`",
+              "  - **ARM64 (Raspberry Pi / Ubuntu ARM64):** `Party-Karaoke-" + ver + "-linux-arm64.deb` → ติดตั้งด้วย `sudo apt install ./Party-Karaoke-" + ver + "-linux-arm64.deb`",
+              "- สำหรับ Distro อื่นๆ (Fedora, Asahi Linux, Arch, ฯลฯ — Portable):",
+              "  - **x64:** `Party-Karaoke-" + ver + "-linux-x64.tar.gz`",
+              "  - **ARM64:** `Party-Karaoke-" + ver + "-linux-arm64.tar.gz`",
+              "  - แตกไฟล์แล้วรัน `./party-karaoke` (ฝัง Node.js 24 LTS และฟอนต์ไทย `Noto Sans Thai` มาในตัวแอป)",
             ].join("\n");
             fs.writeFileSync("/tmp/release-notes.md", body + "\n" + notes + "\n");
           '

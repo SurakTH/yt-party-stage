@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build-check-macos:
-    name: Dry-Run Build macOS (.app)
+    name: Dry-Run Build macOS (arm64 .app)
     runs-on: macos-26
     steps:
       - name: Checkout repository
@@ -43,16 +43,25 @@ jobs:
           test -f "dist-macos/Party Karaoke.app/Contents/Resources/THIRD_PARTY_NOTICES.md"
 
   build-check-windows:
-    name: Dry-Run Build Windows (.exe folder)
-    runs-on: windows-latest
+    name: Dry-Run Build Windows (${{ matrix.arch }} .exe folder)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js 24 (${{ matrix.arch }})
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+          architecture: ${{ matrix.arch }}
           cache: 'npm'
           cache-dependency-path: |
             package-lock.json
@@ -71,18 +80,62 @@ jobs:
       - name: Run C# controller unit tests
         run: dotnet test windows/PartyKaraokeController.sln -c Release
 
-      - name: Build Windows controller folder (skip ZIP)
-        run: npm run build:win:app
+      - name: Build Windows controller folder (${{ matrix.arch }}, skip ZIP)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-windows.ps1 -Arch ${{ matrix.arch }} -SkipZip
 
-      - name: Verify bundled license files
+      - name: Verify bundled licenses and native runtime smoke test
         shell: pwsh
         run: |
-          if (-not (Test-Path "dist-windows/Party Karaoke/LICENSE")) { throw "Missing LICENSE" }
-          if (-not (Test-Path "dist-windows/Party Karaoke/THIRD_PARTY_NOTICES.md")) { throw "Missing THIRD_PARTY_NOTICES.md" }
+          $appDir = "dist-windows/Party Karaoke"
+          $nodeExe = Join-Path $appDir "engine/bin/node.exe"
+          $entryJs = Join-Path $appDir "engine/server/index.js"
+          if (-not (Test-Path (Join-Path $appDir "LICENSE"))) { throw "Missing LICENSE" }
+          if (-not (Test-Path (Join-Path $appDir "THIRD_PARTY_NOTICES.md"))) { throw "Missing THIRD_PARTY_NOTICES.md" }
+          if (-not (Test-Path $nodeExe)) { throw "Missing bundled node.exe" }
+
+          $nodeArch = (& $nodeExe -p "process.arch").Trim()
+          if ($nodeArch -ne "${{ matrix.arch }}") {
+            throw "Bundled node.exe arch mismatch: expected ${{ matrix.arch }}, got $nodeArch"
+          }
+
+          $tmpData = Join-Path $env:TEMP ("pk-win-smoke-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $tmpData -Force | Out-Null
+          $env:PORT = "3457"
+          $env:KARAOKE_DATA_DIR = $tmpData
+          $env:DATA_FILE_PATH = Join-Path $tmpData "state.json"
+
+          $proc = Start-Process -FilePath $nodeExe -ArgumentList @($entryJs) -WorkingDirectory (Join-Path $appDir "engine") -PassThru -NoNewWindow
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 25; $i++) {
+              try {
+                $resp = Invoke-RestMethod -Uri "http://127.0.0.1:3457/api/controller/status" -TimeoutSec 2
+                if ($resp.ok -eq $true -and $resp.schemaVersion -eq 1) {
+                  $ok = $true
+                  break
+                }
+              } catch {}
+              Start-Sleep -Milliseconds 400
+            }
+            if (-not $ok) { throw "Bundled Windows ${{ matrix.arch }} engine failed healthcheck" }
+          } finally {
+            if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            Remove-Item -Path $tmpData -Recurse -Force -ErrorAction SilentlyContinue
+          }
 
   build-check-linux:
-    name: Dry-Run Build Linux (.deb + .tar.gz)
-    runs-on: ubuntu-latest
+    name: Dry-Run Build Linux (${{ matrix.arch }} .deb + .tar.gz)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            deb_arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            deb_arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -90,10 +143,11 @@ jobs:
       - name: Ensure fontconfig is available for Skia headless tests
         run: dpkg -s libfontconfig1 >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y libfontconfig1)
 
-      - name: Setup Node.js 24
+      - name: Setup Node.js 24 (${{ matrix.arch }})
         uses: actions/setup-node@v6
         with:
           node-version: '24'
+          architecture: ${{ matrix.arch }}
           cache: 'npm'
           cache-dependency-path: |
             package-lock.json
@@ -112,21 +166,42 @@ jobs:
       - name: Run C# Avalonia controller tests
         run: dotnet test linux/PartyKaraokeController.sln -c Release
 
-      - name: Build Linux controller packages
-        run: npm run build:linux
+      - name: Build Linux controller packages (${{ matrix.arch }})
+        run: TARGET_ARCH=${{ matrix.arch }} bash linux/scripts/build-linux.sh
 
-      - name: Verify checksums and bundled license files
+      - name: Verify checksums, licenses, architecture, and native runtime smoke test
         run: |
-          (cd dist-linux && sha256sum -c SHA256SUMS-linux.txt)
-          TAR_FILE="$(ls dist-linux/Party-Karaoke-*-linux-x64.tar.gz | head -n 1)"
-          DEB_FILE="$(ls dist-linux/party-karaoke_*_amd64.deb | head -n 1)"
-          tar -tzf "$TAR_FILE" | grep -q '^party-karaoke/LICENSE$'
-          tar -tzf "$TAR_FILE" | grep -q '^party-karaoke/THIRD_PARTY_NOTICES.md$'
-          tar -tzf "$TAR_FILE" | grep -q '^party-karaoke/licenses/OFL-NotoSansThai.txt$'
-          tar -tzf "$TAR_FILE" | grep -q '^party-karaoke/engine/bin/NODE-LICENSE$'
-          dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/copyright$'
-          dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/THIRD_PARTY_NOTICES.md$'
-          dpkg-deb --contents "$DEB_FILE" | grep -q 'usr/share/doc/party-karaoke/OFL-NotoSansThai.txt$'
+          (cd dist-linux && sha256sum -c "SHA256SUMS-linux-${{ matrix.arch }}.txt")
+          TAR_FILE="$(ls dist-linux/Party-Karaoke-*-linux-${{ matrix.arch }}.tar.gz | head -n 1)"
+          DEB_FILE="$(ls dist-linux/Party-Karaoke-*-linux-${{ matrix.arch }}.deb | head -n 1)"
+          test "$(dpkg-deb --field "$DEB_FILE" Architecture)" = "${{ matrix.deb_arch }}"
+          TAR_LIST="$(tar -tzf "$TAR_FILE")"
+          DEB_LIST="$(dpkg-deb --contents "$DEB_FILE")"
+          grep -q '^party-karaoke/LICENSE$' <<< "$TAR_LIST"
+          grep -q '^party-karaoke/THIRD_PARTY_NOTICES.md$' <<< "$TAR_LIST"
+          grep -q '^party-karaoke/licenses/OFL-NotoSansThai.txt$' <<< "$TAR_LIST"
+          grep -q '^party-karaoke/engine/bin/NODE-LICENSE$' <<< "$TAR_LIST"
+          grep -q 'usr/share/doc/party-karaoke/copyright$' <<< "$DEB_LIST"
+          grep -q 'usr/share/doc/party-karaoke/THIRD_PARTY_NOTICES.md$' <<< "$DEB_LIST"
+          grep -q 'usr/share/doc/party-karaoke/OFL-NotoSansThai.txt$' <<< "$DEB_LIST"
+
+          NODE_BIN="dist-linux/party-karaoke/engine/bin/node"
+          test "$("$NODE_BIN" -p "process.arch")" = "${{ matrix.arch }}"
+
+          TMP_DATA="$(mktemp -d)"
+          PORT=3457 KARAOKE_DATA_DIR="$TMP_DATA" DATA_FILE_PATH="$TMP_DATA/state.json" \
+            "$NODE_BIN" dist-linux/party-karaoke/engine/server/index.js >/tmp/pk-linux-smoke.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true; rm -rf "$TMP_DATA"' EXIT
+          for i in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:3457/api/controller/status | tee /tmp/linux-status.json | grep -q '"ok":true'; then
+              grep -q '"schemaVersion":1' /tmp/linux-status.json
+              exit 0
+            fi
+            sleep 0.4
+          done
+          cat /tmp/pk-linux-smoke.log
+          exit 1
 
   build-check-docker:
     name: Dry-Run Build Docker Image
