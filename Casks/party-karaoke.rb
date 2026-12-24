@@ -1,8 +1,8 @@
 cask "party-karaoke" do
-  version "2.4.3"
-  sha256 "61bbd74518957e4e3d1ec1d8bbf8a1b77c566963c102bb6aa0989acaeecbe369"
+  version "2.5.0"
+  sha256 "dd4b7b009ce51d2efcb1129f54fffe96c80eea8e283c9a705a40225b4343f2c9"
 
-  url "https://github.com/SurakTH/yt-party-stage/releases/download/v#{version}/Party-Karaoke-#{version}-arm64.dmg"
+  url "https://github.com/SurakTH/yt-party-stage/releases/download/v#{version}/Party-Karaoke-#{version}-macos-arm64.dmg"
   name "Party Karaoke"
   desc "Local-first YouTube Party Karaoke, MV Queue & Auto-Schedule TV controller"
   homepage "https://github.com/SurakTH/yt-party-stage"
