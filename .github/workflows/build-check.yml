@@ -86,9 +86,9 @@ jobs:
       - name: Verify bundled licenses and native runtime smoke test
         shell: pwsh
         run: |
-          $appDir = "dist-windows/Party Karaoke"
-          $nodeExe = Join-Path $appDir "engine/bin/node.exe"
-          $entryJs = Join-Path $appDir "engine/server/index.js"
+          $appDir = (Resolve-Path "dist-windows/Party Karaoke").Path
+          $engineDir = Join-Path $appDir "engine"
+          $nodeExe = Join-Path $engineDir "bin\node.exe"
           if (-not (Test-Path (Join-Path $appDir "LICENSE"))) { throw "Missing LICENSE" }
           if (-not (Test-Path (Join-Path $appDir "THIRD_PARTY_NOTICES.md"))) { throw "Missing THIRD_PARTY_NOTICES.md" }
           if (-not (Test-Path $nodeExe)) { throw "Missing bundled node.exe" }
@@ -99,15 +99,17 @@ jobs:
           }
 
           $tmpData = Join-Path $env:TEMP ("pk-win-smoke-" + [guid]::NewGuid().ToString("N"))
+          $stdoutLog = Join-Path $tmpData "stdout.log"
+          $stderrLog = Join-Path $tmpData "stderr.log"
           New-Item -ItemType Directory -Path $tmpData -Force | Out-Null
           $env:PORT = "3457"
           $env:KARAOKE_DATA_DIR = $tmpData
           $env:DATA_FILE_PATH = Join-Path $tmpData "state.json"
 
-          $proc = Start-Process -FilePath $nodeExe -ArgumentList @($entryJs) -WorkingDirectory (Join-Path $appDir "engine") -PassThru -NoNewWindow
+          $proc = Start-Process -FilePath $nodeExe -ArgumentList @("server/index.js") -WorkingDirectory $engineDir -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru -NoNewWindow
           try {
             $ok = $false
-            for ($i = 0; $i -lt 25; $i++) {
+            for ($i = 0; $i -lt 30; $i++) {
               try {
                 $resp = Invoke-RestMethod -Uri "http://127.0.0.1:3457/api/controller/status" -TimeoutSec 2
                 if ($resp.ok -eq $true -and $resp.schemaVersion -eq 1) {
@@ -117,7 +119,11 @@ jobs:
               } catch {}
               Start-Sleep -Milliseconds 400
             }
-            if (-not $ok) { throw "Bundled Windows ${{ matrix.arch }} engine failed healthcheck" }
+            if (-not $ok) {
+              if (Test-Path $stdoutLog) { Write-Host "=== STDOUT ==="; Get-Content $stdoutLog }
+              if (Test-Path $stderrLog) { Write-Host "=== STDERR ==="; Get-Content $stderrLog }
+              throw "Bundled Windows ${{ matrix.arch }} engine failed healthcheck"
+            }
           } finally {
             if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
             Remove-Item -Path $tmpData -Recurse -Force -ErrorAction SilentlyContinue
